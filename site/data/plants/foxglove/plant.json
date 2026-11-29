@@ -1,0 +1,100 @@
+{
+  "id": "foxglove",
+  "facts": {
+    "code": "FCR",
+    "name": "Foxglove 'Camelot Rose'",
+    "latin": "Digitalis purpurea 'Camelot Rose'",
+    "native": false,
+    "kind": "clump",
+    "hLo": 36,
+    "hHi": 42,
+    "spacing": 18,
+    "bloom": [6, 7.5],
+    "color": "Rose-pink bells with purple spots",
+    "colors": ["pink"],
+    "hex": "#C9509A",
+    "txt": "#FFFFFF",
+    "light": "Sun to part shade",
+    "sun": ["full", "part"],
+    "moisture": "Average, well-drained",
+    "notes": "Tall spikes of rose-pink, spotted bells that bloom the first year. A biennial or short-lived perennial that reseeds, so it keeps coming back. Every part is very poisonous if eaten.",
+    "deer": "A",
+    "toxic": ["people", "dogs", "cats"],
+    "toxSrc": "ASPCA lists foxglove as toxic",
+    "gloves": true,
+    "zones": [4, 9],
+    "invasive": {
+      "list": "Springfield Township, Michigan: Going Native, sheet 5, \"Plants to Avoid: Invasive Exotic Plant Species\"",
+      "url": "https://archive.epa.gov/ecopage/web/pdf/sheet5.pdf",
+      "note": "Common foxglove seeds itself freely, and a Southeast Michigan township lists it among non-native plants to avoid. Cut off the flower spikes before the seed drops, and keep it away from woods and other natural areas."
+    }
+  },
+  "photo": {
+    "credit": {
+      "file": "Digitalis purpurea Camelot Rose 1zz.jpg",
+      "by": "David J. Stang",
+      "lic": "CC BY-SA 4.0",
+      "licUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+    }
+  },
+  "status": {
+    "kind": "garden",
+    "sources": [
+      {
+        "title": "Bordine's (Michigan garden center): 2026 Plant Guide",
+        "url": "https://bordines.com/wp-content/uploads/2026/05/BORDINES-2026-PLANT-GUIDE.pdf",
+        "note": "Perennial and ground-cover lists in a Michigan garden center's 2026 plant guide."
+      }
+    ]
+  },
+  "care": {
+    "group": "spring",
+    "trim": false
+  },
+  "companions": [
+    {
+      "id": "peony",
+      "why": "Recommended companion plants for 'Camelot Rose': peony ('Dr. Alexander Fleming') and Salvia 'Caradonna'.",
+      "aboutThisPlant": true,
+      "sources": [
+        {
+          "title": "Gardenia.net: Digitalis purpurea 'Camelot Rose'",
+          "url": "https://www.gardenia.net/plant/digitalis-purpurea-camelot-rose",
+          "about": "foxglove"
+        }
+      ]
+    },
+    {
+      "id": "caradonna",
+      "why": "Recommended companion plants for 'Camelot Rose': peony ('Dr. Alexander Fleming') and Salvia 'Caradonna'.",
+      "aboutThisPlant": true,
+      "sources": [
+        {
+          "title": "Gardenia.net: Digitalis purpurea 'Camelot Rose'",
+          "url": "https://www.gardenia.net/plant/digitalis-purpurea-camelot-rose",
+          "about": "foxglove"
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "title": "Bordine's 2026 Plant Guide: Foxglove 'Camelot Rose' entry",
+      "url": "https://bordines.com/wp-content/uploads/2026/05/BORDINES-2026-PLANT-GUIDE.pdf",
+      "topic": "Plant facts",
+      "note": "Listed with sun perennials: 36-42 in. tall, 18-24 in. wide, rose with purple spots, blooms 2-4 weeks from late June, flowers reliably every year."
+    },
+    {
+      "title": "Perennials.com (Walters Gardens): Digitalis purpurea 'Camelot Rose'",
+      "url": "https://www.perennials.com/plants/digitalis-purpurea-camelot-rose.html",
+      "topic": "Hardiness",
+      "note": "USDA zones 4 to 9; full sun or partial shade."
+    },
+    {
+      "title": "Rutgers NJAES: Landscape Plants Rated by Deer Resistance",
+      "url": "https://njaes.rutgers.edu/deer-resistant-plants/",
+      "topic": "Deer",
+      "note": "Common foxglove (Digitalis purpurea) is rated A, rarely damaged."
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+# Adam's working files: never published
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+*.local.*
+.vscode/
+scratch/
+shortcuts/
+docs/handoff.md
+docs/private/
+exports/
+node_modules/
+dist/
+.env
+*.env
+*.key
+*.pem
+
+# Made by the tools
+__pycache__/
+build/serve-log.txt
+_site/
+site/data/plants.all.json

@@ -1,0 +1,39 @@
+MIT License
+
+Copyright (c) 2026 spreck79
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+What this covers
+
+The MIT License above covers the whole project: the code and the planner's own
+text, plant notes and research (including the plant.json files).
+
+Not covered by the MIT License:
+- The spreck79 name, logos, icons, banners and lettering (for example
+  site/img/spreck79.svg): all rights reserved.
+- Plant photos from Wikimedia Commons: each keeps its own license. Each photo's
+  author and license are listed on the "Sources and photo credits" page
+  (site/credits.html).
+- jsPDF (site/lib/jspdf.umd.min.js): its own MIT License.
+- PDF.js (site/lib/pdf.min.js, site/lib/pdf.worker.min.js): Apache License 2.0,
+  (c) Mozilla and contributors. See site/lib/pdfjs-LICENSE.txt.
+- DejaVu fonts (embedded in site/fonts.js): DejaVu Fonts License (free,
+  Bitstream Vera based).
