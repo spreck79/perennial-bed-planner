@@ -19,7 +19,7 @@
     "light": "Full sun",
     "sun": ["full"],
     "moisture": "Average to dry, well drained",
-    "notes": "Baseball-sized purple globes on tall stems in late spring. Plant 6 to 8 inches deep in October among perennials that hide the leaves as they fade. Deer, rabbits and squirrels leave it alone.",
+    "notes": "Baseball-sized purple globes on tall stems in late spring. Plant 6 to 8 inches deep in October among perennials that hide the leaves as they fade. Deer and rabbits rarely touch it.",
     "deer": "A",
     "toxic": ["dogs", "cats"],
     "toxSrc": "Ornamental onion; ASPCA lists onion (Allium) as toxic",
@@ -55,10 +55,10 @@
       "note": "Leave bulb leaves untouched for at least six weeks after they start to look dried up."
     },
     {
-      "title": "Purdue Extension (Marion County): Gardening with Bulbs",
-      "url": "https://extension.purdue.edu/county/marion/_docs/handout-gardening-with-bulbs-2-15-22.pdf",
+      "title": "Iowa State Extension: Selecting and Planting Spring-Blooming Bulbs",
+      "url": "https://yardandgarden.extension.iastate.edu/how-to/selecting-and-planting-spring-blooming-bulbs",
       "topic": "Spring bulbs",
-      "note": "Daffodils naturalize and are squirrel and deer resistant; hybrid tulips are 'like candy to squirrels and deer'; squirrels don't eat alliums; interplant bulbs with later perennials that hide the ripening leaves; plant from mid-October."
+      "note": "Plant bulbs among ornamental grasses, hosta, daylily and other later perennials that hide the yellowing leaves; October is the best time to plant; tulips and crocus are favorites of deer, rabbits, chipmunks and voles."
     },
     {
       "title": "Iowa State Extension: All About Ornamental Onions",
@@ -82,25 +82,23 @@
   "companions": [
     {
       "id": "bluestem",
-      "why": "Purdue Extension: alliums look good planted with grasses, in cottage plantings or English borders.",
+      "why": "Iowa State Extension: plant spring bulbs with ornamental grasses, hosta, daylily and other perennials that grow up later and hide the bulbs' yellowing leaves.",
       "aboutThisPlant": true,
       "sources": [
         {
-          "title": "Purdue Extension: Gardening with Bulbs",
-          "url": "https://extension.purdue.edu/county/marion/_docs/handout-gardening-with-bulbs-2-15-22.pdf",
-          "about": "daffodil"
+          "title": "Iowa State Extension: Selecting and Planting Spring-Blooming Bulbs",
+          "url": "https://yardandgarden.extension.iastate.edu/how-to/selecting-and-planting-spring-blooming-bulbs"
         }
       ]
     },
     {
       "id": "dropseed",
-      "why": "Purdue Extension: alliums look good planted with grasses, in cottage plantings or English borders.",
+      "why": "Iowa State Extension: plant spring bulbs with ornamental grasses, hosta, daylily and other perennials that grow up later and hide the bulbs' yellowing leaves.",
       "aboutThisPlant": true,
       "sources": [
         {
-          "title": "Purdue Extension: Gardening with Bulbs",
-          "url": "https://extension.purdue.edu/county/marion/_docs/handout-gardening-with-bulbs-2-15-22.pdf",
-          "about": "daffodil"
+          "title": "Iowa State Extension: Selecting and Planting Spring-Blooming Bulbs",
+          "url": "https://yardandgarden.extension.iastate.edu/how-to/selecting-and-planting-spring-blooming-bulbs"
         }
       ]
     }
