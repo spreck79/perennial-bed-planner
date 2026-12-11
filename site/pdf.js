@@ -104,6 +104,13 @@
     const sorted = plants.slice().sort((a, b) => (a.bloom ? a.bloom[0] : 99) - (b.bloom ? b.bloom[0] : 99) || a.name.localeCompare(b.name));
     const byHeight = plants.slice().sort((a, b) => hMean(a) - hMean(b) || a.name.localeCompare(b.name));
     const nNative = plants.filter(p => p.native).length;
+    // "for color from April through October": the first and last month any chosen plant is in flower, from the
+    // same bloom data as the Garden Timeline, so the cover never promises a month the chart doesn't show
+    const colorSpan = () => {
+      const cov = Ch.bloomCounts(plants), names = ["April", "May", "June", "July", "August", "September", "October", "November"];
+      const first = cov.findIndex(n => n > 0); let last = -1; cov.forEach((n, i) => { if (n > 0) last = i; });
+      return first < 0 ? "for leaves and texture from spring to fall" : first === last ? "for color in " + names[first] : "for color from " + names[first] + " through " + names[last];
+    };
     const bbw = bed.bb.w.toFixed(1).replace(/\.0$/, ""), bbh = bed.bb.h.toFixed(1).replace(/\.0$/, "");
     const dimsShort = bed.label + ", " + bbw + " ft × " + bbh + " ft";
     const dimsText = () => bed.label + ", " + bbw + " ft by " + bbh + " ft (" + Math.round(bed.area) + " sq ft)";
@@ -148,7 +155,7 @@
       color(C.ink); text(sub, M, 102);
     }
     sf("s", 8.8); color(C.muted);
-    text(plants.length + " perennials (" + nNative + " Michigan native" + (nNative === 1 ? "" : "s") + ", " + (plants.length - nNative) + " garden favorite" + (plants.length - nNative === 1 ? "" : "s") + ") for color from April through November.", M, 119);
+    text(plants.length + (plants.some(p => p.shrub || p.annual) ? " kinds of plants (" : " perennials (") + nNative + " Michigan native" + (nNative === 1 ? "" : "s") + ", " + (plants.length - nNative) + " garden favorite" + (plants.length - nNative === 1 ? "" : "s") + ") " + colorSpan() + ".", M, 119);
     text("Planned for a " + dimsText() + ", with " + placements.length + " plants" + (nWait ? " drawn (" + nWait + " more on the shopping list didn't fit)." : "."), M, 132);
     {
       // 7 photos spread across the bloom order
@@ -609,9 +616,9 @@
         doc.roundedRect(x0 + mw * i + 1.5, yy, mw - 3, 16, 3, 3, "F");
         sf("sb", 7.6); color(n === 0 ? "#FFFFFF" : "#1f3a1c"); text(String(n), x0 + mw * i + mw / 2, yy + 11, { align: "center" });
       });
-      const gaps = []; cov.forEach((n, i) => { if (n === 0) gaps.push(Ch.MONTHS[i]); });
+      const gaps = []; cov.forEach((n, i) => { if (n === 0 && i < 7) gaps.push(Ch.MONTHS[i]); });   // April to October, the same months the Garden Timeline checks (no plant on the site flowers in November)
       sf("ri", 7.2); color(C.muted);
-      text(gaps.length ? "No chosen plant is in bloom in " + gaps.join(", ") + "; the foliage plants carry the bed then." : "Something is in bloom in every month from April to November.", M + 6, yy + 30);
+      text(gaps.length ? "No chosen plant is in bloom in " + gaps.join(", ") + "; the foliage plants carry the bed then." : "Something is in bloom in every month from April to October.", M + 6, yy + 30);
       bottom = yy + 38;
     };
     drawStrip();

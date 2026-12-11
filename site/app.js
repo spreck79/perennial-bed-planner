@@ -7,7 +7,7 @@
   const LS = "shadeGardenPlanner.v1";
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // steps 1 to 4 fold down to a one-line summary once they're done; openSteps holds the ones opened again
-  const STEPS_UI = { name: "#nameCard", kind: "#prefCard", avoid: "#avoidCard", bed: "#bedPanel", objects: "#objCard", sun: "#sunCard" };
+  const STEPS_UI = { bed: "#bedPanel", sun: "#sunCard", objects: "#objCard" };   // the three parts of the Bed stage; one is open at a time
   const openSteps = new Set();
   // Full-size photos (full.jpg in each plant's folder) load only when needed: enlarging a photo, making the PDF.
   // Everywhere else uses the quick 240 x 180 previews (preview.jpg).
@@ -17,7 +17,9 @@
     return fullWait[id] || (fullWait[id] = window.loadFullPhoto(id).then(u => { if (!u) delete fullWait[id]; return u; }));
   }
   const TOUCH = window.Plan.touch;   // phone or tablet: "press and hold" in place of right-click
-  if (TOUCH) $("#toolsHint").textContent = "Tip: press and hold any plant, object or empty spot on the bed. Pinch to zoom.";
+  // on a touch screen, "click" reads "tap" (right-click, Ctrl-click and double-click are left alone)
+  const tapWords = t => !TOUCH ? t : t.replace(/(^|[^-\w])([Cc])lick\b/g, (m, a, c) => a + (c === "C" ? "Tap" : "tap"));
+  if (TOUCH) $("#toolsHint").textContent = "Tap any plant to see what it is. Pinch to zoom.";
   // How full the bed is once grown. 100% = every plant at its recommended spacing in offset rows (circles as
   // wide as the spacing cover about 90.7% of the ground that way), so fewer plants read lower and plants set
   // closer than recommended read over 100%. Suggest a planting and Re-arrange aim for 100%.
@@ -38,34 +40,12 @@
   const fullnessNow = () => Math.round(S.placements.reduce((s, p) => s + Math.PI * Math.pow(byId[p.id].spacing / 24, 2), 0) / (plantableArea() || 1) / FULL_AT * 100);
   const fullGoal = () => 100;   // Suggest a planting and Re-arrange always aim for a full bed
   const imgSrc = id => window.PHOTOS[id] || "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+  // My picks (S.picks): the heart drawn on a plant, and whether it is picked
+  const HEART = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.5C6.5 16.4 3.5 13.3 3.5 9.6 3.5 7 5.5 5 8 5c1.6 0 3 .8 4 2.2C13 5.8 14.4 5 16 5c2.500 0 4.500 2 4.500 4.600 0 3.700-3 6.800-8.500 10.900z" stroke-linejoin="round"/></svg>';
+  const isPick = id => (S.picks || []).includes(id);
+  const heartBtn = (p, cls) => '<button type="button" class="heart ' + cls + (isPick(p.id) ? " on" : "") + '" aria-pressed="' + (isPick(p.id) ? "true" : "false") + '" aria-label="' + esc(p.name) + ": one of my picks" + '" title="' + (isPick(p.id) ? "Take out of My picks" : "Add to My picks") + '">' + HEART + '</button>';
 
-  // The starter garden shown on first visit and after "Start over": a drawn (not rectangular) border that
-  // bows out in the middle, with all three sun zones painted left to right (full sun, part shade, shade)
-  // and a short hedge, a birdbath and a couple of stepping stones for structure. Plant picks are grouped by
-  // zone and chosen from real "goes well with" companion pairings (from the plant folders) in that light.
-  // The outline is stored the way the outline editor stores it: 10 handles (on its half-foot grid) smoothed
-  // with the editor's own curve, so "Edit the outline" opens with a few easy-to-drag dots, not dozens.
-  const DEFAULT_FREECTRL = [[0, 2], [5.5, 1], [11, 0], [16.5, 1], [22, 2], [22, 5], [16.5, 5.5], [11, 7], [5.5, 7.5], [0, 6.5]];
-  const DEFAULT_FREEPOLY = window.Plan.chaikin(DEFAULT_FREECTRL, 3).map(q => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]);
-  const DEFAULT_OBJECTS = [
-    { t: "hedge", x: 4.6, y: 6.2, w: 4, h: 1.2, rot: 0 },
-    { t: "birdbath", x: 11, y: 3.6, w: 2, h: 2, rot: 0 },
-    { t: "stone", x: 8.6, y: 1.7, w: 1.25, h: 1.25, rot: 0 },
-    { t: "stone", x: 9.9, y: 2.4, w: 1.25, h: 1.25, rot: 0 }
-  ];
-  // full sun on the left third, shade on the right third; the middle third is left unpainted and
-  // falls back to the bed's base zone (part shade), matching sunBase below
-  function starterSunCells() {
-    const cells = {}, res = 0.5, rows = 16;
-    for (let i = 0; i < 44; i++) {
-      const x = (i + 0.5) * res, z = x < 7 ? "full" : x >= 15 ? "shade" : null;
-      if (!z) continue;
-      for (let j = 0; j < rows; j++) cells[i + "," + j] = z;
-    }
-    return cells;
-  }
-  // the example garden's plants and how many of each come from the plant files ("example" in data/plants/<id>/plant.json)
-  const EXAMPLE_PLANTS = window.EXAMPLE_PLANTS || [];
+  // The example garden ("See an example") is one hand-designed border, kept plant by plant in example-garden.js.
 
   // little icons with hover labels: sun needs (leading), native leaf, garden favorite, daisy family, toxic
   const deerEats = p => p.deer === "C" || p.deer === "D";
@@ -74,7 +54,7 @@
   const LEAF = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M10.6 1.4C5.2 1.2 1.6 3.9 1.7 8c0 .9.3 1.7.7 2.3.5-2.6 2.3-4.6 4.9-5.8-2.1 1.5-3.6 3.4-4.2 6 .5.2 1.1.3 1.7.3 4 0 6-3.4 5.8-9.4z" fill="currentColor"/></svg>';
   // sun-needs icon: a white sun glyph on a badge colored (or, for a plant that spans more than one
   // light level, blended left-to-right) by every light level the plant tolerates, full sun to shade.
-  const SUNCOL = { full: "#F2C40C", part: "#B5A153", shade: "#6E6E6E" };
+  const SUNCOL = window.Theme.sun;   // one set of sun colours for the whole site (theme.js)
   window.SUNCOL = SUNCOL;
   const SUNGLYPH = '<svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="2.5" fill="currentColor"/><path d="M6 .8V2.4M6 9.6v1.6M.8 6h1.6M9.6 6h1.6M2.3 2.3 3.4 3.4M8.6 8.6l1.1 1.1M2.3 9.7 3.4 8.6M8.6 3.4l1.1-1.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
   const sunCats = p => ["full", "part", "shade"].filter(k => p.sun && p.sun.includes(k));
@@ -96,10 +76,10 @@
     return '<span class="ics">' + h + "</span>";
   }
   const SUNKEY = ["full", "part", "shade"].map(k => '<span class="ic ic-sun" data-k="sun" style="background:' + SUNCOL[k] + '" data-tip="' + window.Plan.ZONE_TIP[k] + '">' + SUNGLYPH + "</span> " + { full: "full sun", part: "part shade", shade: "shade" }[k]).join(" ");
-  const KEY = () => '<span class="ickey">' + SUNKEY + " (blended if it takes more than one) " + icons({ native: true }).replace(/<\/?span class="ics">/g, "").replace(/<span class="ic ic-sun".*?<\/span>/, "") + ' Michigan native ' + icons({}).replace(/<\/?span class="ics">/g, "").replace(/<span class="ic ic-sun".*?<\/span>/, "") + ' Garden favorite <span class="ic ic-df" data-k="daisy" data-tip="Daisy family (related to ragweed)">✿</span> Daisy family <span class="ic ic-deer" data-k="deer" data-tip="Deer often or sometimes eat this">' + DEER + '</span> Deer eat it <span class="ic ic-cold" data-k="cold" data-tip="Not winter-hardy here: needs winter care">❄</span> Needs winter care <span class="ic ic-tox" data-k="tox" data-tip="Toxic plant">!</span> Toxic plant <span class="ic ic-inv" data-k="inv" data-tip="Can escape the garden: on a Michigan list of plants that spread into natural areas">↔</span> Can escape the garden</span>';
+  const KEY = () => '<span class="ickey">' + SUNKEY + " (blended if it takes more than one) " + icons({ native: true }).replace(/<\/?span class="ics">/g, "").replace(/<span class="ic ic-sun".*?<\/span>/, "") + ' Michigan native ' + icons({ gfav: true }).replace(/<\/?span class="ics">/g, "").replace(/<span class="ic ic-sun".*?<\/span>/, "") + ' Garden favorite <span class="ic ic-df" data-k="daisy" data-tip="Daisy family (related to ragweed)">✿</span> Daisy family <span class="ic ic-deer" data-k="deer" data-tip="Deer often or sometimes eat this">' + DEER + '</span> Deer eat it <span class="ic ic-cold" data-k="cold" data-tip="Not winter-hardy here: needs winter care">❄</span> Needs winter care <span class="ic ic-tox" data-k="tox" data-tip="Toxic plant">!</span> Toxic plant <span class="ic ic-inv" data-k="inv" data-tip="Can escape the garden: on a Michigan list of plants that spread into natural areas">↔</span> Can escape the garden</span>';
   window.plannerKey = KEY;
   { const tip = document.createElement("div"); tip.id = "ictip"; document.body.appendChild(tip);
-    const SEL = ".ic, .cpill, .sunb, .ztip, .dtip";
+    const SEL = ".ic, .cpill, .sunb, .ztip, .dtip, #plan .pl[data-tip]:not(.sel)";
     const place = (x, y) => { const tw = tip.offsetWidth; tip.style.left = Math.max(6, Math.min(window.innerWidth - tw - 6, x - tw / 2)) + "px"; tip.style.top = Math.max(6, y - tip.offsetHeight - 6) + "px"; };
     const show = (el, e) => { if (!el.dataset.tip) { tip.className = ""; return; } tip.textContent = el.dataset.tip; tip.className = "on k-" + el.dataset.k;
       // a painted sun zone is a big area, so its label sits by the pointer instead of above the whole zone
@@ -111,6 +91,12 @@
     document.addEventListener("touchstart", e => { const el = e.target.closest && e.target.closest(".ic, .cpill, .sunb"); if (el) { show(el); clearTimeout(tip.t); tip.t = setTimeout(() => (tip.className = ""), 2000); } }, { passive: true });
     window.addEventListener("scroll", () => (tip.className = ""), true); }
 
+  const ftHalf = v => { const f = Math.round(v / 6) / 2, w = Math.floor(f); return (w || f === w ? w : "") + (f - w ? "½" : ""); };
+  const tallWords = p => p.hHi < 18 ? (p.hLo === p.hHi ? p.hHi + " in" : p.hLo + " to " + p.hHi + " in") : (ftHalf(p.hLo) === ftHalf(p.hHi) ? "about " + ftHalf(p.hHi) + " ft" : (p.hLo < 12 ? p.hLo + " in" : ftHalf(p.hLo)) + " to " + ftHalf(p.hHi) + " ft");
+  const MO3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const bloomWords = p => { if (!p.bloom) return "Grown for its leaves"; const m0 = Math.floor(p.bloom[0]), m1 = Math.floor(p.bloom[1] - 0.001); return m0 === m1 ? MO3[m0 - 1] : MO3[m0 - 1] + " to " + MO3[m1 - 1]; };
+  const likesWords = p => ({ full: "Full sun", "full,part": "Sun or part shade", part: "Part shade", "part,shade": "Part shade or shade", shade: "Shade", "full,part,shade": "Sun or shade" })[["full", "part", "shade"].filter(z => p.sun.includes(z)).join(",")] || "Any light";
+  const plantTip = pl => pl.name + " · " + tallWords(pl) + " tall · " + bloomWords(pl);
   let S, bed, selIdx = -1, extraSel = [], armed = null, hoverId = null, notice = "", noFit = [], lastUnplaced = {}; noFit = [];
   let objSel = -1, objArmed = null, paint = null, pathDraw = null;   // selected object, object waiting to be placed, sun-paint mode {brush, size}
 
@@ -119,18 +105,33 @@
     return { shape: "rect", dims: {}, freePoly: null, freeView: "border", placements: [], seed: 7, fill: true, view: "codes",
       filter: { q: "", height: "", sun: "", color: "", group: "none" }, bloomFilter: "sel", bloomSort: "start",
       name: "", prefs: { sun: ["full", "part", "shade"], origin: ["nat", "gar"], kinds: ["clump", "fern", "grass", "mat", "bulb", "annual", "shrub"], toxic: true, daisy: true, deer: true, tender: true, invasive: true, v2: true }, waiting: {}, showGrid: true,
-      objects: [], sun: { res: 0.5, cells: {} }, sunBase: null, showSun: true, fillMode: "ground", compSkip: [], freeCtrl: null, freeSmooth: true, done: {} };
+      objects: [], sun: { res: 0.5, cells: {} }, sunBase: null, showSun: true, fillMode: "ground", compSkip: [], freeCtrl: null, freeSmooth: true, done: {}, leave: {}, picks: [] };
   }
-  // The example garden ("Load an example garden" in step 1): the drawn border described above, finished.
+  // The example garden: the finished border from example-garden.js, put into the same form a saved plan has.
+  // The outline is kept the way the outline editor keeps it: a few handles (on its half-foot grid) smoothed with
+  // the editor's own curve, so "Edit the outline" opens with easy-to-drag dots. Full sun is the bed's base light;
+  // the part shade and shade squares are painted on top of it.
   function exampleState() {
-    return Object.assign(freshState(), { name: "Example Garden", shape: "free", freePoly: DEFAULT_FREEPOLY.map(q => q.slice()), freeCtrl: DEFAULT_FREECTRL.map(q => q.slice()),
-      objects: DEFAULT_OBJECTS.map(o => Object.assign({}, o)), sun: { res: 0.5, cells: starterSunCells() }, sunBase: "part", done: { name: true, bed: true, objects: true, sun: true, kind: true, avoid: true } });
+    const E = window.EXAMPLE_GARDEN, cells = {}, rows = E.light.length;
+    E.light.forEach((row, k) => { for (let i = 0; i < row.length; i++) { const z = { p: "part", s: "shade" }[row[i]]; if (z) cells[i + "," + (rows - 1 - k)] = z; } });
+    return Object.assign(freshState(), { name: E.name, shape: "free", freeCtrl: E.freeCtrl.map(q => q.slice()),
+      freePoly: window.Plan.chaikin(E.freeCtrl, 3).map(q => [Math.round(q[0] * 100) / 100, Math.round(q[1] * 100) / 100]),
+      objects: E.objects.map(o => Object.assign({}, o)), sun: { res: 0.5, cells }, sunBase: "full",
+      placements: E.plants.filter(q => byId[q[0]]).map(q => ({ id: q[0], x: q[1], y: q[2] })),
+      done: { name: true, bed: true, objects: true, sun: true, kind: true, avoid: true } });
   }
   function load() { try { const t = localStorage.getItem(LS); return t ? JSON.parse(t) : null; } catch (e) { return null; } }
   let saveT = 0;
   // the first-time lessons (painting the sun, drawing a bed) play once per browser, not once per garden
   const Seen = { key: "pbp.lessonsSeen", all() { try { return JSON.parse(localStorage.getItem(this.key)) || {}; } catch (e) { return {}; } }, has(k) { return !!this.all()[k]; }, clear() { try { localStorage.removeItem(this.key); } catch (e) {} }, set(k) { const a = this.all(); a[k] = 1; try { localStorage.setItem(this.key, JSON.stringify(a)); } catch (e) {} } };
-  function save() { track(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) {} }, 200); }
+  // If the browser won't keep anything (private window, strict settings, storage full), the planner still
+  // works, but the visitor is told once that this garden won't be remembered, and how to keep it anyway.
+  let storageTold = false;
+  function storageBlocked() {
+    if (storageTold) return; storageTold = true;
+    setTimeout(() => toast("This browser isn't letting the planner remember your garden (a private window or a strict setting). You can keep working: use Save plan before you close the page.", 9000), 400);
+  }
+  function save() { track(); clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(LS, JSON.stringify(S)); } catch (e) { storageBlocked(); } }, 200); }
 
   // ---------- undo / redo: every saved change to the bed is a step you can go back to ----------
   const HKEYS = ["shape", "dims", "freePoly", "freeCtrl", "freeSmooth", "freeSharp", "freeView", "front", "placements", "objects", "sun", "sunBase", "waiting", "waitAck", "removed"];
@@ -148,8 +149,32 @@
     if (sunActive()) { const have = sunInBed(); S.prefs.sun = ["full", "part", "shade"].filter(k => have.has(k)); }   // which plants fit follows the lights on the bed
     fullRender();
   }
-  function undo() { track(); if (!hist.length) { toast("Nothing to undo."); return; } fut.push(hcur); applySnap(hist.pop()); undoUI(); toast("Undone. Press Redo (Ctrl+Y) to put it back."); }
-  function redo() { track(); if (!fut.length) { toast("Nothing to redo."); return; } hist.push(hcur); applySnap(fut.pop()); undoUI(); toast("Redone."); }
+  // Loading the example, opening a saved plan and Start over replace the whole garden (name, choices and all),
+  // not just the bed. Each is kept as one step holding the whole earlier garden, so Undo really brings it back.
+  function swapGarden(build) {
+    track(); const old = JSON.stringify(S), n = hist.length;
+    if (season != null || seasonTimer) setSeason(0);     // a different garden starts on the everyday look, not on a month
+    hcur = null; build();
+    hist.length = Math.min(hist.length, n); hist.push({ full: old }); fut = []; hcur = snapState(); undoUI();
+  }
+  function putGarden(json) {
+    const h = hist, f = fut; S = JSON.parse(json); hcur = null;
+    const w = document.getElementById("welcome"); if (w) { const o = w.querySelector("#wcOwn"); if (o) o.click(); }
+    init(false); renderSteps(); pickerRefresh();
+    hist = h; fut = f; hcur = snapState(); save();
+  }
+  function undo() {
+    track(); if (!hist.length) { toast("Nothing to undo."); return; }
+    const e = hist.pop();
+    if (e && e.full) { fut.push({ full: JSON.stringify(S) }); putGarden(e.full); undoUI(); toast("Undone: your earlier garden is back. Press Redo (Ctrl+Y) to return to the other one.", 4500); return; }
+    fut.push(hcur); applySnap(e); undoUI(); toast("Undone. Press Redo (Ctrl+Y) to put it back.");
+  }
+  function redo() {
+    track(); if (!fut.length) { toast("Nothing to redo."); return; }
+    const e = fut.pop();
+    if (e && e.full) { hist.push({ full: JSON.stringify(S) }); putGarden(e.full); undoUI(); toast("Redone."); return; }
+    hist.push(hcur); applySnap(e); undoUI(); toast("Redone.");
+  }
 
   // objects and sun zones: make sure saved plans have them in a usable shape, and hand them to the layout engine
   function normalizeExtras() {
@@ -161,6 +186,13 @@
     // plans saved when the sun step was a checklist: a narrowed list becomes the bed's main light
     if (!S.sunBase && !Object.keys(S.sun.cells).length && S.prefs && Array.isArray(S.prefs.sun) && S.prefs.sun.length && S.prefs.sun.length < 3) S.sunBase = sunBase();
     if (!Array.isArray(S.compSkip)) S.compSkip = [];
+    // plans saved before "Leave it" and "My picks" existed have neither: that is normal
+    if (!S.leave || typeof S.leave !== "object" || Array.isArray(S.leave)) S.leave = {};
+    S.picks = Array.isArray(S.picks) ? [...new Set(S.picks.filter(id => typeof id === "string" && byId[id]))] : [];
+    // bed sizes: whatever a plan file says, each one stays within what the size boxes allow
+    const sh = Geo.SHAPES[S.shape] || Geo.SHAPES.rect; if (!Geo.SHAPES[S.shape]) S.shape = "rect";
+    if (!S.dims || typeof S.dims !== "object") S.dims = {};
+    sh.params.forEach(q => { if (S.dims[q.k] == null) return; const v = +S.dims[q.k]; S.dims[q.k] = isFinite(v) ? Math.max(q.min, Math.min(q.max, v)) : q.def; });
   }
   function sunBase() { if (S.sunBase) return S.sunBase; const s = (S.prefs && S.prefs.sun) || []; return s.length === 1 ? s[0] : s.includes("part") ? "part" : s[0] || "part"; }
   function sunActive() { return !!S.sunBase || Object.keys(S.sun.cells).length > 0; }
@@ -174,6 +206,30 @@
     S.placements.forEach((p, i) => { const pl = byId[p.id]; if (p.c || !pl.sun.some(z => zs.has(z))) return; if (!pl.sun.includes(zoneAt(p.x, p.y))) out.push(i); });
     return out;
   }
+  // Plants sorted into 2 ft buckets, so "who is near this spot?" looks at a handful of plants instead of the
+  // whole bed (which is what made big beds slow). Holds indexes into the list it was built from; move(i)
+  // keeps it right when a plant is shifted. Groundcover carpet plants are left out unless asked for.
+  function plantGrid(P, withCarpet) {
+    const C = 2, cells = new Map(), at = new Array(P.length), key = (x, y) => (Math.floor(x / C) + 2048) * 4096 + Math.floor(y / C) + 2048;
+    let maxSp = 0;
+    const put = i => { const k = key(P[i].x, P[i].y), c = cells.get(k); at[i] = k; if (c) c.push(i); else cells.set(k, [i]); };
+    P.forEach((p, i) => { if (p.c && !withCarpet) return; put(i); const s = Geo.spFt(byId[p.id]); if (s > maxSp) maxSp = s; });
+    return {
+      maxSp,
+      // call fn(index) for every plant in the buckets within `reach` feet of x,y (no particular order)
+      each(x, y, reach, fn) {
+        const x0 = Math.floor((x - reach) / C), x1 = Math.floor((x + reach) / C), y0 = Math.floor((y - reach) / C), y1 = Math.floor((y + reach) / C);
+        for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) { const c = cells.get((cx + 2048) * 4096 + cy + 2048); if (c) for (let i = 0; i < c.length; i++) fn(c[i]); }
+      },
+      move(i) { const k = key(P[i].x, P[i].y); if (k === at[i] || at[i] === undefined) return; const c = cells.get(at[i]); c.splice(c.indexOf(i), 1); put(i); },
+      // indexes of the plants within `reach` feet of x,y (and a few just beyond), lowest first
+      near(x, y, reach) {
+        const out = [], x0 = Math.floor((x - reach) / C), x1 = Math.floor((x + reach) / C), y0 = Math.floor((y - reach) / C), y1 = Math.floor((y + reach) / C);
+        for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) { const c = cells.get((cx + 2048) * 4096 + cy + 2048); if (c) for (let i = 0; i < c.length; i++) out.push(c[i]); }
+        return out.sort((a, b) => a - b);
+      }
+    };
+  }
   let dragOrig = null;   // where every plant stood when the current drag on the bed plan began
   // ---------- making room: neighbors step aside for a plant ----------
   // Starting from where every plant was (orig), the plants in `fixed` stay where they are and any plant they
@@ -185,7 +241,8 @@
     const P = S.placements, before = P.map(p => [p.x, p.y]);
     P.forEach((p, i) => { if (!fixed.has(i) && orig[i]) { p.x = orig[i].x; p.y = orig[i].y; } });
     const blocks = (S.objects || []).map(Geo.objBlock).filter(Boolean), zs = sunActive() ? zonesPresent() : null;
-    const sp = i => Geo.spFt(byId[P[i].id]);
+    const spv = P.map(p => Geo.spFt(byId[p.id])), dorm = P.map(p => !!byId[p.id].dormant), sp = i => spv[i];
+    const G = plantGrid(P);
     const can = i => !fixed.has(i) && !P[i].lock && !P[i].c;
     const okAt = (i, x, y) => {
       const r = sp(i) / 2, pl = byId[P[i].id];
@@ -197,14 +254,18 @@
       }
       return true;
     };
-    const need = (i, j) => { const A = byId[P[i].id], B = byId[P[j].id]; return (sp(i) + sp(j)) / 2 * (!!A.dormant !== !!B.dormant ? 0.3 : 0.85); };
+    const need = (i, j) => (spv[i] + spv[j]) / 2 * (dorm[i] !== dorm[j] ? 0.3 : 0.85);
     const active = new Set(fixed);
     for (let it = 0; it < 24; it++) {
       let any = false;
       for (const a of [...active]) {
         if (P[a].c) continue;
-        for (let j = 0; j < P.length; j++) {
-          if (j === a || P[j].c) continue;
+        // only the plants close enough to crowd a, lowest index first (the same order as going through them all)
+        const reachA = (spv[a] + G.maxSp) / 2 * 0.85 + 0.01;
+        let list = G.near(P[a].x, P[a].y, reachA), at = 0;
+        while (at < list.length) {
+          const j = list[at++];
+          if (j === a) continue;
           const dx = P[j].x - P[a].x, dy = P[j].y - P[a].y, d = Math.hypot(dx, dy), n = need(a, j);
           if (d >= n - 1e-3) continue;
           const m = can(j) ? j : can(a) ? a : -1; if (m < 0) continue;
@@ -214,7 +275,11 @@
           const step = n - d + 0.02;
           for (const rot of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) {   // straight away first, then angled, to slip past edges and objects
             const c = Math.cos(rot), s = Math.sin(rot), x = P[m].x + (ux * c - uy * s) * step, y = P[m].y + (ux * s + uy * c) * step;
-            if (okAt(m, x, y)) { P[m].x = x; P[m].y = y; active.add(m); any = true; break; }
+            if (okAt(m, x, y)) {
+              P[m].x = x; P[m].y = y; G.move(m); active.add(m); any = true;
+              if (m === a) { list = G.near(P[a].x, P[a].y, reachA).filter(k => k > j); at = 0; }   // a itself stepped aside: look again from where it stands now
+              break;
+            }
           }
         }
       }
@@ -304,7 +369,34 @@
   const polyLen = P => P.reduce((s, q, i) => s + (i ? Math.hypot(q[0] - P[i - 1][0], q[1] - P[i - 1][1]) : 0), 0);
   function objArea() { return S.objects.reduce((a, o) => a + (o.t === "tree" ? Math.PI * Geo.trunkR(o) ** 2 : o.t === "path" ? (o.pts ? o.w * polyLen(Geo.pathPts(o)) : o.w * o.h) : o.t === "rock" ? Math.PI * o.w * o.h / 4 : Math.PI * o.w * o.w / 4), 0); }
   const plantBed = () => Object.assign({}, bed, { area: Math.max(bed.area * 0.3, bed.area - objArea()) });
-  function toast(msg, ms) { const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), ms || 2600); }
+  // touch screens: no "click", no keyboard shortcuts, no double-click in messages
+  const touchMsg = m => tapWords(String(m).replace(/ \(Ctrl\+[A-Z]\)/g, "").replace(/ \(or double-click\)/g, ""));
+  function toast(msg, ms) { if (TOUCH) msg = touchMsg(msg); const t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), ms || Math.max(2600, 1200 + msg.length * 45)); }
+  $("#toast").addEventListener("click", () => { clearTimeout(toast.t); $("#toast").classList.remove("on"); });
+  // people who asked their device for less motion get plain jumps instead of smooth scrolling
+  const SMOOTH = () => (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+  // A "do this first" note shown right beside the thing it is about (an element, or a spot { x, y } on screen),
+  // and the thing to click next (`light`) flashes. It leaves by itself, or with the next click or key.
+  function nudge(msg, at, light, ms) {
+    nudgeOff();
+    const r = at && at.getBoundingClientRect ? at.getBoundingClientRect() : at ? { left: at.x, right: at.x, top: at.y, bottom: at.y, width: 0 } : null;
+    if (!r || (at.getBoundingClientRect && !at.offsetParent)) { toast(msg, ms); return; }
+    const n = document.createElement("div"); n.className = "nudge"; n.id = "nudge"; n.setAttribute("role", "status"); n.textContent = msg;
+    document.body.appendChild(n);
+    const w = n.offsetWidth, h = n.offsetHeight, cx = (r.left + r.right) / 2, below = r.bottom + h + 14 < innerHeight;
+    const left = Math.max(8, Math.min(innerWidth - w - 8, cx - Math.min(40, w / 2)));
+    n.style.left = Math.round(left) + "px"; n.style.top = Math.round(below ? r.bottom + 10 : r.top - h - 10) + "px";
+    n.classList.add(below ? "below" : "above"); n.style.setProperty("--ax", Math.round(Math.max(14, Math.min(w - 14, cx - left))) + "px");
+    const lit = light === undefined ? (at.getBoundingClientRect ? at : null) : light;
+    if (lit) { lit.classList.add("nudged"); nudge.lit = lit; }
+    nudge.t = setTimeout(nudgeOff, ms || 4200);
+    setTimeout(() => { if (document.contains(n)) { document.addEventListener("pointerdown", nudgeOff, { once: true, capture: true }); document.addEventListener("keydown", nudgeOff, { once: true, capture: true }); } }, 250);
+  }
+  // where the last click or tap landed, so a note about it can appear right there
+  let lastPt = null;
+  document.addEventListener("pointerdown", e => { lastPt = { x: e.clientX, y: e.clientY }; }, true);
+  const nudgeHere = msg => nudge(msg, lastPt || undefined, null);
+  function nudgeOff() { clearTimeout(nudge.t); const n = document.getElementById("nudge"); if (n) n.remove(); if (nudge.lit) { nudge.lit.classList.remove("nudged"); nudge.lit = null; } document.removeEventListener("pointerdown", nudgeOff, true); document.removeEventListener("keydown", nudgeOff, true); }
 
   // counts include plants that are chosen but didn't fit in the bed ("waiting"), so they stay on the shopping list
   function counts(real) { const c = {}; S.placements.forEach(p => { if (real && p.c) return; c[p.id] = (c[p.id] || 0) + 1; }); const w = S.waiting || {}; Object.keys(w).forEach(id => { if (byId[id] && w[id] > 0) c[id] = (c[id] || 0) + w[id]; }); return c; }
@@ -365,7 +457,41 @@
   function selected() { const c = counts(); return PL.filter(p => c[p.id] > 0); }
 
   // ---------- layout actions ----------
-  function relayout(seedBump, items) {
+  // Above this many plants the bed counts as big: Suggest a planting and Re-arrange then lay the bed out once
+  // and finish it plant by plant, instead of laying the whole bed out again for every small change.
+  const BIG_BED = 150;
+  // Long jobs (Suggest a planting, Re-arrange) run in short turns so the page never locks up. Nothing else can
+  // be clicked while one runs; if it takes more than a moment, a progress box says what is happening.
+  const Work = {
+    on: false, t0: 0, last: 0, shown: false, log: [],   // log: what each turn was and how long the one before it took (for the timing tests)
+    start(title, showNow) {
+      this.on = true; this.t0 = this.last = this.mark = performance.now(); this.shown = false; this.log = []; this.far = 0;
+      $("#busyTitle").textContent = title; $("#busyText").textContent = "Starting"; $("#busyBar").style.width = "3%";
+      $("#busy").classList.add("on", "quiet");
+      if (showNow) this.show();
+    },
+    show() { this.shown = true; $("#busy").classList.remove("quiet"); },
+    // say how far along the job is and let the page breathe; resolves at once when called again too soon
+    step(frac, msg) {
+      const now = performance.now();
+      this.log.push([Math.round(now - this.mark), msg || ""]); this.mark = now;
+      if (msg) $("#busyText").textContent = msg;
+      if (frac != null) { this.far = frac = Math.max(this.far || 0, frac); $("#busyBar").style.width = Math.round(Math.max(3, Math.min(100, frac * 100))) + "%"; }   // the bar never runs backwards
+      if (!this.shown && now - this.t0 > 350) this.show();
+      if (now - this.last < 50) return Promise.resolve();
+      return new Promise(res => { let done = false; const go = () => { if (!done) { done = true; this.last = performance.now(); res(); } }; requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 60); });
+    },
+    end() { this.on = false; $("#busy").classList.remove("on", "quiet"); }
+  };
+  // Runs a pausable job (one of the ...Steps functions below) in short turns: whenever about a twentieth of a
+  // second has gone by, the progress box is brought up to date and the page gets a moment to breathe.
+  async function inTurns(job, frac, msg) {
+    let r;
+    while (!(r = job.next()).done) { if (performance.now() - Work.last >= 50) await Work.step(frac, msg); }
+    return r.value;
+  }
+  function relayout(seedBump, items, noSort) { const g = relayoutSteps(seedBump, items, noSort); while (!g.next().done); }
+  function* relayoutSteps(seedBump, items, noSort) {
     const c = counts(true);
     items = items || PL.filter(p => c[p.id] > 0).map(p => ({ plant: p, n: c[p.id] }));
     if (seedBump) S.seed = (S.seed * 7 + 13) % 100000;
@@ -378,9 +504,11 @@
     if (!remaining.length) { S.placements = locked; S.waiting = {}; notice = ""; noFit = []; lastUnplaced = {}; selIdx = -1; return; }
     setZoneTargets(remaining.map(it => it.plant).concat(avoidPlants));
     // try several arrangements and keep the one that fits the most plants
+    // (a big bed has room to spare for the odd plant, and each try takes longer, so it gets fewer tries)
+    const many = remaining.reduce((s, it) => s + it.n, 0), tries = many <= BIG_BED ? 8 : many <= 300 ? 4 : many <= 600 ? 2 : 1;
     let r = null, seed = S.seed;
-    for (let t = 0; t < 8; t++) {
-      const cand = Geo.autoLayout(bed, remaining, seed, { fill: false, avoid: locked, avoidPlants }), miss = Object.keys(cand.unplaced).reduce((s, k) => s + cand.unplaced[k], 0);
+    for (let t = 0; t < tries; t++) {
+      const cand = yield* Geo.autoLayoutSteps(bed, remaining, seed, { fill: false, avoid: locked, avoidPlants }), miss = Object.keys(cand.unplaced).reduce((s, k) => s + cand.unplaced[k], 0);
       if (!r || miss < r.miss) { r = cand; r.miss = miss; r.seed = seed; }
       if (!miss) break;
       seed = (seed * 31 + 17) % 100000;
@@ -394,7 +522,7 @@
       if (pl.lock || moveToLight(pl)) return;
       S.placements.splice(S.placements.indexOf(pl), 1); r.unplaced[pl.id] = (r.unplaced[pl.id] || 0) + 1;
     });
-    heightSort();
+    if (!noSort) heightSort();   // (a big bed sorts by height as its own step, so the page can breathe in between)
     lastUnplaced = r.unplaced;
     const missing = Object.keys(r.unplaced).reduce((s, k) => s + r.unplaced[k], 0);
     const before = waitTotal(); S.waiting = Object.assign({}, r.unplaced); if (missing && missing !== before) S.waitAck = false;
@@ -440,8 +568,12 @@
   // stands in front of a shorter neighbor, swap the two and let the plants around them step aside (the same
   // push as dragging). The swap is kept only if the bed as a whole ends up better ordered by height, with no
   // new crowding and nobody in the wrong light.
-  function heightPolish() {
-    if (!bed || !bed.depth) return;
+  // budget: how many swaps to try this time (a big bed is polished in several short turns). Returns true when
+  // the budget ran out before the bed was settled.
+  function heightPolish(budget) { const g = heightPolishSteps(budget); let r; while (!(r = g.next()).done); return r.value; }
+  function* heightPolishSteps(budget) {
+    if (!bed || !bed.depth) return false;
+    budget = budget || 400;
     const P = S.placements, t = Geo.depthTargets(selected()), zs = sunActive() ? zonesPresent() : null;
     const h = i => Geo.hMean(byId[P[i].id]), sp = i => Geo.spFt(byId[P[i].id]);
     const want = i => { const f = t[P[i].id] != null ? t[P[i].id] : 0.5; return bed.targetAt ? bed.targetAt(P[i].id, P[i].x, P[i].y, f) : f; };
@@ -457,59 +589,104 @@
       }
       return out.sort((a, b) => a[2] - b[2]);
     };
-    let tries = 0;
-    for (let pass = 0; pass < 6 && tries < 400; pass++) {
+    let tries = 0, base = total(), baseO = overlapPairs().length;   // how well ordered and how crowded the bed is now; measured again only after a swap is kept
+    for (let pass = 0; pass < 6 && tries < budget; pass++) {
       let any = false;
       for (const [i, j] of wrongPairs()) {
-        if (++tries > 400) break;
-        const snap = P.map(q => ({ x: q.x, y: q.y })), base = total(), baseO = overlapPairs().length;
+        if (++tries > budget) break;
+        yield;
+        const snap = P.map(q => ({ x: q.x, y: q.y }));
         P[i].x = snap[j].x; P[i].y = snap[j].y; P[j].x = snap[i].x; P[j].y = snap[i].y;
         if (lightOk(i) && lightOk(j)) {
           makeRoom(new Set([i, j]), snap);
-          if (total() < base - 0.03 && overlapPairs().length <= baseO) { any = true; continue; }
+          const now = total();
+          if (now < base - 0.03) { const nowO = overlapPairs().length; if (nowO <= baseO) { any = true; base = now; baseO = nowO; continue; } }
         }
         P.forEach((q, k) => { q.x = snap[k].x; q.y = snap[k].y; });
       }
-      if (!any) break;
+      if (!any) return false;
     }
+    return tries >= budget;
+  }
+  // the same polish for a big bed, in short turns
+  async function heightPolishBig(f0, f1) {
+    for (let r = 0; r < 4; r++) { const f = f0 + (f1 - f0) * r / 4, msg = "Putting short plants in front and tall ones behind"; await Work.step(f, msg); if (!(await inTurns(heightPolishSteps(100), f, msg))) break; }
   }
   // Height order: after a layout, swap pairs of plants whenever that puts the taller one farther back (and the
   // shorter one farther forward), as long as both still sit in light they like, stay inside the bed, off
   // objects and properly spaced. A small pull keeps each plant near others of its kind, so drifts hold together.
-  function heightSort() {
+  function heightSort() { const g = heightSortSteps(); while (!g.next().done); }
+  function* heightSortSteps() {
     if (!bed || !bed.depth) return;
     const P = S.placements, idx = P.map((q, i) => i).filter(i => !P[i].c && !P[i].lock), t = Geo.depthTargets(selected());
     const blocks = (S.objects || []).map(Geo.objBlock).filter(Boolean), zs = sunActive() ? zonesPresent() : null;
-    const sp = i => Geo.spFt(byId[P[i].id]);
-    const depthCost = (i, x, y) => { const f = t[P[i].id] != null ? t[P[i].id] : 0.5; return Math.abs(bed.depth(x, y) - (bed.targetAt ? bed.targetAt(P[i].id, x, y, f) : f)); };
-    const kin = (i, x, y, skip) => {   // distance to the nearest other plant of the same kind, beyond a comfortable gap
-      let m = Infinity; P.forEach((q, j) => { if (j !== i && j !== skip && !q.c && q.id === P[i].id) m = Math.min(m, Math.hypot(q.x - x, q.y - y)); });
-      return m === Infinity ? 0 : Math.max(0, m - sp(i) * 1.5);
+    // Swapping never invents a new spot: plants only trade the spots they already stand on. So everything
+    // about a spot (how deep it is, its light, how far from the edge and from objects, which spots are near)
+    // is worked out once and remembered, and each plant only keeps track of which spot it is on.
+    const n = P.length, spv = P.map(q => Geo.spFt(byId[q.id])), dorm = P.map(q => !!byId[q.id].dormant);
+    const X = P.map(q => q.x), Y = P.map(q => q.y), spot = P.map((q, i) => i), who = P.map((q, i) => i);   // spot[i]: where plant i stands; who[k]: the plant on spot k
+    const memo = fn => { const v = new Array(n); return k => (v[k] === undefined ? (v[k] = fn(k)) : v[k]); };
+    const sDepth = memo(k => bed.depth(X[k], Y[k])), sZone = memo(k => zoneAt(X[k], Y[k]));
+    const sEdge = memo(k => (Geo.pip(bed.poly, X[k], Y[k]) ? Geo.edgeDist(bed.poly, X[k], Y[k]) : -1));
+    const sObj = memo(k => { let m = Infinity; for (const b of blocks) m = Math.min(m, Geo.objDist(b, X[k], Y[k])); return m; });
+    const G = plantGrid(P), sNear = memo(k => G.near(X[k], Y[k], (G.maxSp + G.maxSp) / 2 * 0.74 + 0.01));
+    // how far each kind of plant is from its right depth on each spot
+    const dcBy = {}, dcOf = P.map(q => dcBy[q.id] || (dcBy[q.id] = new Float64Array(n).fill(NaN)));
+    const depthCost = (i, k) => {
+      let v = dcOf[i][k];
+      if (v !== v) { const f = t[P[i].id] != null ? t[P[i].id] : 0.5; v = dcOf[i][k] = Math.abs(sDepth(k) - (bed.targetAt ? bed.targetAt(P[i].id, X[k], Y[k], f) : f)); }
+      return v;
     };
-    const cost = (i, x, y, skip) => depthCost(i, x, y) + kin(i, x, y, skip) * 0.03;
-    const okAt = (i, x, y, skip) => {
-      const pl = byId[P[i].id], r = sp(i) / 2;
-      if (!Geo.pip(bed.poly, x, y) || Geo.edgeDist(bed.poly, x, y) < r * 0.6) return false;
-      for (const b of blocks) if (Geo.objDist(b, x, y) < r * 0.65) return false;
-      if (zs && pl.sun && pl.sun.some(z => zs.has(z)) && !pl.sun.includes(zoneAt(x, y))) return false;
-      for (let j = 0; j < P.length; j++) {
-        if (j === i || j === skip || P[j].c) continue;
-        const B = byId[P[j].id], f = !!pl.dormant !== !!B.dormant ? 0.3 : 0.74;
-        if (Math.hypot(P[j].x - x, P[j].y - y) < (sp(i) + sp(j)) / 2 * f) return false;
+    // distance from spot k to the nearest other plant of plant i's kind, beyond a comfortable gap
+    const kinOf = {}; P.forEach((q, j) => { if (!q.c) (kinOf[q.id] = kinOf[q.id] || []).push(j); });
+    // For each kind and spot, the nearest two plants of that kind are remembered until one of that kind moves
+    // (two, so a plant can leave itself out). Many plants ask about the same spots, so this saves most of the work.
+    const kver = {}, kc = {};
+    const kin = (i, k) => {
+      const id = P[i].id, L = kinOf[id];
+      if (L.length < 2) return 0;
+      const ver = kver[id] || 0; let c = kc[id];
+      if (!c) c = kc[id] = { ver, has: new Uint8Array(n), d1: new Float64Array(n), d2: new Float64Array(n), j1: new Int32Array(n) };
+      if (c.ver !== ver) { c.ver = ver; c.has.fill(0); }
+      if (!c.has[k]) {
+        const x = X[k], y = Y[k]; let d1 = Infinity, d2 = Infinity, j1 = -1;
+        for (let u = 0; u < L.length; u++) { const j = L[u], d = Math.hypot(P[j].x - x, P[j].y - y); if (d < d1) { d2 = d1; d1 = d; j1 = j; } else if (d < d2) d2 = d; }
+        c.has[k] = 1; c.d1[k] = d1; c.d2[k] = d2; c.j1[k] = j1;
+      }
+      const m = c.j1[k] === i ? c.d2[k] : c.d1[k];
+      return m === Infinity ? 0 : Math.max(0, m - spv[i] * 1.5);
+    };
+    // a plant's "kin" number on its own spot is remembered until a plant of its kind moves
+    const ownV = new Array(n), ownAt = new Array(n);
+    const own = i => { const ver = kver[P[i].id] || 0; if (ownAt[i] !== ver) { ownV[i] = kin(i, spot[i]); ownAt[i] = ver; } return ownV[i]; };
+    const okAt = (i, k, skip) => {
+      const pl = byId[P[i].id], r = spv[i] / 2;
+      if (sEdge(k) < r * 0.6) return false;
+      if (blocks.length && sObj(k) < r * 0.65) return false;
+      if (zs && pl.sun && pl.sun.some(z => zs.has(z)) && !pl.sun.includes(sZone(k))) return false;
+      const near = sNear(k);
+      for (let u = 0; u < near.length; u++) {
+        const j = who[near[u]]; if (j === i || j === skip) continue;
+        const f = dorm[i] !== dorm[j] ? 0.3 : 0.74;
+        if (Math.hypot(P[j].x - X[k], P[j].y - Y[k]) < (spv[i] + spv[j]) / 2 * f) return false;
       }
       return true;
     };
     for (let pass = 0; pass < 8; pass++) {
       let any = false;
-      for (let u = 0; u < idx.length; u++) for (let v = u + 1; v < idx.length; v++) {
+      for (let u = 0; u < idx.length; u++) { if (!(u & 15)) yield; for (let v = u + 1; v < idx.length; v++) {
         const a = idx[u], b = idx[v], A = P[a], B = P[b];
         if (A.id === B.id) continue;
-        const ax = A.x, ay = A.y, bx = B.x, by = B.y;
-        const gain = cost(a, ax, ay, b) + cost(b, bx, by, a) - cost(a, bx, by, b) - cost(b, ax, ay, a);
+        const ka = spot[a], kb = spot[b];
+        const dA = depthCost(a, ka), dB = depthCost(b, kb), dAB = depthCost(a, kb), dBA = depthCost(b, ka);
+        // staying near its own kind can add at most this much to the gain: skip the pair early when that isn't enough
+        if (dA + dB - dAB - dBA + (own(a) + own(b)) * 0.03 < 0.03 - 1e-9) continue;
+        const gain = (dA + own(a) * 0.03) + (dB + own(b) * 0.03) - (dAB + kin(a, kb) * 0.03) - (dBA + kin(b, ka) * 0.03);
         if (gain < 0.03) continue;
-        if (!okAt(a, bx, by, b) || !okAt(b, ax, ay, a)) continue;
-        A.x = bx; A.y = by; B.x = ax; B.y = ay; any = true;
-      }
+        if (!okAt(a, kb, b) || !okAt(b, ka, a)) continue;
+        A.x = X[kb]; A.y = Y[kb]; B.x = X[ka]; B.y = Y[ka]; spot[a] = kb; spot[b] = ka; who[kb] = a; who[ka] = b; any = true;
+        kver[A.id] = (kver[A.id] || 0) + 1; kver[B.id] = (kver[B.id] || 0) + 1;
+      } }
       if (!any) break;
     }
   }
@@ -557,33 +734,56 @@
   function togglePlant(id) {
     notice = ""; noFit = [];
     if (S.removed) delete S.removed[id];
-    if (counts()[id] > 0) removePlant(id); else { addOne(id); window.Stats && Stats.add(id); }   // + Add puts in one plant; use + for more
+    const had = counts()[id] > 0;
+    if (had) removePlant(id); else { const ok = addOne(id); window.Stats && Stats.add(id); refresh(); addedNote(id, ok); return; }   // + Add puts in one plant; use + for more
     refresh();
   }
+  // A narrow screen: the bed plan is above the Plants list, so a plant added from the list may land out of sight.
+  // Say what happened, and nudge the "See the bed plan" button.
+  function addedNote(id, ok) {
+    if (FLOAT() || planInView()) return;
+    const p = byId[id], n = counts()[id] || 0;
+    toast(ok ? "Added " + p.name + " to the bed" + (n > 1 ? " (" + n + " now)." : ".") : "No room left for " + p.name + " in light it likes. It's on the shopping list.", ok ? 2200 : 3600);
+    const pill = document.getElementById("planPill"); if (pill && ok) { pill.classList.remove("bump"); void pill.offsetWidth; pill.classList.add("bump"); }
+  }
+  function planInView() { const w = document.getElementById("planWrap"); if (!w) return true; const r = w.getBoundingClientRect(); return r.bottom > 80 && r.top < innerHeight - 60; }
   function setQty(id, d) {
     notice = ""; noFit = [];
-    if (d > 0) { addOne(id); window.Stats && Stats.add(id); } else if (counts()[id] > 0) removeOne(id);
-    refresh();
+    let added = null;
+    if (d > 0) { added = addOne(id); window.Stats && Stats.add(id); } else if (counts()[id] > 0) removeOne(id);
+    refresh(); if (added !== null) addedNote(id, added);
   }
 
   // ---------- library ----------
   const KINDS = [["all", "All"], ["clump", "Flowers"], ["fern", "Ferns"], ["grass", "Grasses & sedges"], ["mat", "Groundcovers"], ["bulb", "Spring bulbs"], ["annual", "Annuals"], ["shrub", "Shrubs"]];
+  const SHAPE_PIC = { rect: "Rectangle", circle: "Round", lshape: "Corner", curved: "Curved", half: "Along a fence or house", oval: "Oval", wedge: "Corner wedge", free: "Draw my own shape" };
+  const SHAPE_WORD = { rect: "rectangle", circle: "round bed", lshape: "corner bed", curved: "curved bed", half: "bed along a fence or house", oval: "oval bed", wedge: "corner wedge" };
+  let moreShapes = false;
   function renderShapesPanel() {
     const box = $("#shapes"); box.innerHTML = ""; $("#bedPanel").classList.toggle("isdrawing", window.Plan.isDrawing());
-    ["rect", "circle", "free"].forEach(k => {
+    const cur = window.Plan.isDrawing() ? "free" : S.shape;   // while drawing, Draw my own shape is the pick
+    if (cur === "oval" || cur === "wedge") moreShapes = true;
+    const tile = k => {
       const sh = Geo.SHAPES[k]; let poly;
       if (k === "free") poly = [[0, 0], [9, 1], [11, 5], [7, 7], [3, 6], [0, 4]];
       else { const d = {}; sh.params.forEach(q => (d[q.k] = q.def)); poly = Geo.buildBed({ shape: k, dims: d }).poly; }
-      const bb = Geo.bbox(poly), s = Math.min(40 / bb.w, 26 / bb.h), ox = (44 - bb.w * s) / 2, oy = (30 - bb.h * s) / 2;
-      const pts = poly.map(q => `${(ox + (q[0] - bb.x0) * s).toFixed(1)},${(oy + (bb.y1 - q[1]) * s).toFixed(1)}`).join(" ");
+      const bb = Geo.bbox(poly), s = Math.min(48 / bb.w, 26 / bb.h), ox = (60 - bb.w * s) / 2, oy = 5 + (28 - bb.h * s) / 2;
+      const pts = poly.map(q => ((ox + (q[0] - bb.x0) * s).toFixed(1)) + "," + ((oy + (bb.y1 - q[1]) * s).toFixed(1))).join(" ");
+      // "along a fence or house": the flat side gets a little fence
+      const fence = k === "half" ? '<path d="M' + (ox - 3).toFixed(1) + ' ' + (oy - 1).toFixed(1) + 'H' + (ox + bb.w * s + 3).toFixed(1) + '" stroke="' + Theme.ink + '" stroke-width="1.6"/>' + [0, 1, 2, 3, 4].map(i => { const x = ox + bb.w * s * i / 4; return '<path d="M' + x.toFixed(1) + ' ' + (oy - 4).toFixed(1) + 'v6" stroke="' + Theme.ink + '" stroke-width="1.3"/>'; }).join("") : "";
       const b = document.createElement("button");
-      const cur = window.Plan.isDrawing() ? "free" : S.shape;   // while drawing, Draw your own is the pick
-      b.className = "shape" + (cur === k ? " on" : ""); b.type = "button";
-      b.innerHTML = `<svg viewBox="0 0 44 30"><polygon points="${pts}" fill="#C9AE92" stroke="#8E7660" stroke-width="1.6" stroke-linejoin="round"/></svg>${sh.label}`;
-      b.onclick = () => { shapeClicked(k); };
-      box.appendChild(b);
-    });
-    $("#shapeHint").textContent = window.Plan.isDrawing() ? "Reshape your bed on the plan: drag the dots, click a + to add a corner, or drag inside to move it. \"Clear shape\" starts from scratch." : S.shape === "free" ? (S.freePoly ? "Your own outline. Click Edit the outline to reshape it on the plan." : "Click points to outline any shape you like.") : Geo.SHAPES[S.shape].hint;
+      b.className = "shape shape-" + k + (cur === k ? " on" : ""); b.type = "button"; b.setAttribute("aria-pressed", cur === k ? "true" : "false");
+      b.innerHTML = k === "free" ? '<span>' + SHAPE_PIC[k] + '</span>'
+        : '<svg viewBox="0 0 60 38" aria-hidden="true"><polygon points="' + pts + '" fill="' + Theme.soil + '" stroke="' + Theme.bark + '" stroke-width="1.6" stroke-linejoin="round"/>' + fence + '</svg><span>' + SHAPE_PIC[k] + '</span>';
+      b.title = k === "free" ? sh.hint : sh.hint; b.onclick = () => { shapeClicked(k); };
+      return b;
+    };
+    ["rect", "circle", "lshape", "curved", "half", "free"].forEach(k => box.appendChild(tile(k)));
+    const more = document.createElement("button"); more.type = "button"; more.className = "whybtn shapemore"; more.setAttribute("aria-expanded", moreShapes ? "true" : "false");
+    more.textContent = moreShapes ? "Fewer shapes" : "More shapes"; more.onclick = () => { moreShapes = !moreShapes; renderShapesPanel(); const m = $("#shapes .shapemore"); if (m) m.focus({ preventScroll: true }); };
+    if (moreShapes) ["oval", "wedge"].forEach(k => box.appendChild(tile(k)));
+    box.appendChild(more);
+    $("#shapeHint").textContent = tapWords(window.Plan.isDrawing() ? "Reshape your bed on the plan: drag the dots, click a + to add a corner, or drag inside to move it. \"Clear shape\" starts from scratch." : S.shape === "free" ? (S.freePoly ? "Your own outline. " + (TOUCH ? "Tap" : "Click") + " Edit the outline to reshape it on the plan." : "Click points to outline any shape you like.") : Geo.SHAPES[S.shape].hint + (TOUCH ? " Drag a round dot on the bed to change its size." : " Drag a round dot on the bed plan to change its size."));
   }
   // what's on the bed right now, for the shape-change question
   function bedContents() {
@@ -602,17 +802,20 @@
     const sh = Geo.SHAPES[k], d = {}; sh.params.forEach(q => (d[q.k] = q.def));
     if (!bed || !bed.bb) return d;
     const lim = (q, v) => Math.max(q.min, Math.min(q.max, Math.round(v * 2) / 2));
-    if (k === "rect") { d.w = lim(sh.params[0], bed.bb.w); d.d = lim(sh.params[1], bed.bb.h); }
+    if (k === "rect" || k === "oval" || k === "curved" || k === "lshape") { d.w = lim(sh.params[0], bed.bb.w); d.d = lim(sh.params[1], bed.bb.h); }
+    if (k === "lshape") { d.cw = lim(sh.params[2], d.w * 0.45); d.cd = lim(sh.params[3], d.d * 0.5); }
     if (k === "circle") d.dia = lim(sh.params[0], 2 * Math.sqrt(bed.area / Math.PI));
+    if (k === "half") d.w = lim(sh.params[0], bed.bb.w);
+    if (k === "wedge") d.r = lim(sh.params[0], 2 * Math.sqrt(bed.area / Math.PI));
     return d;
   }
   // a pop-up with a short explanation and a few choices (the first is the main one), plus Cancel
-  function askChoice(title, lines, choices) {
+  function askChoice(title, lines, choices, opts) {
     openModal(title, ({ top, bottom }) => {
       const d = document.createElement("div"); d.className = "fp-desc"; d.innerHTML = lines.map(l => "<p>" + esc(l) + "</p>").join(""); top.appendChild(d);
       const acts = document.createElement("div"); acts.className = "po-acts";
       const btn = (label, cls, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = label; b.onclick = () => { closeModal(); fn && fn(); }; acts.appendChild(b); };
-      choices.forEach(([label, fn], i) => btn(label, i === 0 ? "btn primary" : "btn", fn));
+      choices.forEach(([label, fn], i) => btn(label, i === 0 && !(opts && opts.plain) ? "btn primary" : "btn", fn));
       btn("Cancel", "btn small", null);
       bottom.appendChild(acts);
     }, { fp: true });
@@ -626,7 +829,7 @@
     // bed you pick is what you see
     if (window.Plan.isDrawing()) window.Plan.cancelDraw();
     clearSel(); objSel = -1;
-    const c = bedContents(), label = Geo.SHAPES[k].label.toLowerCase(), now = `There ${c.one ? "is" : "are"} ${c.text} on the bed now.`;
+    const c = bedContents(), label = SHAPE_WORD[k] || Geo.SHAPES[k].label.toLowerCase(), now = `There ${c.one ? "is" : "are"} ${c.text} on the bed now.`;
     if (k === "free") {
       // Draw your own opens the outline editor and keeps what's planted (it's re-arranged to fit on Save).
       // During the tour it starts blank, for drawing a first outline; afterwards it opens the bed you have
@@ -634,33 +837,44 @@
       startDraw(Tour.on ? { blank: true } : {}); return;
     }
     if (S.shape === k) {
-      if (!c.any) { toast("This is already a " + label + ", and the bed is empty."); return; }
-      askShape("Start this bed over?", [now, `Clearing removes them, plus any mapped sun zones, and leaves an empty ${label} the same size as now. You can undo this.`],
+      if (!c.any) { toast("That's the shape you have now. Drag a round dot on the bed, or use the size boxes, to change its size."); return; }
+      askShape("Start this bed over?", [now, "Clearing removes them, plus any painted sun areas, and leaves an empty bed the same shape and size as now. You can undo this."],
         null, null, () => { clearBedAll(); rebuildBed(); fullRender(); toast("Bed cleared. Ready for new plants."); });
       return;
     }
     if (!c.any) { applyShape(k, true); return; }
-    askShape(`Switch to a ${label}?`, [now,
-      `Keep them and I'll size the ${label} to match your bed and re-arrange your plants to fit it.`,
-      `Or clear the bed (plants, objects and mapped sun zones) and start fresh with an empty ${label}. You can undo either one.`],
-      "Keep my plants", () => { applyShape(k, true); toast(`Switched to a ${label} and re-arranged your plants to fit.`); },
-      () => { clearBedAll(); applyShape(k, false); toast(`Started over with an empty ${label}.`); });
+    askShape(`Switch to ${/^[aeiou]/.test(label) ? "an" : "a"} ${label}?`, [now,
+      `Keep them and the new bed is sized to match the one you have, with your plants re-arranged to fit it.`,
+      `Or clear the bed (plants, objects and painted sun areas) and start fresh with an empty one. You can undo either one.`],
+      "Keep my plants", () => { applyShape(k, true); toast("Switched the shape and re-arranged your plants to fit."); },
+      () => { clearBedAll(); applyShape(k, false); toast("Started over with an empty bed."); });
   }
   function applyShape(k, match) {
-    const dims = match ? matchedDims(k) : (() => { const d = {}; Geo.SHAPES[k].params.forEach(q => (d[q.k] = q.def)); return d; })();
-    S.shape = k; S.dims = dims; delete S.front; S.freeView = "border"; rebuildBed(); fullRender();
+    let dims = match ? matchedDims(k) : (() => { const d = {}; Geo.SHAPES[k].params.forEach(q => (d[q.k] = q.def)); return d; })();
+    // Switching back to the shape you just came from, with the size untouched in between, gives back the size it had
+    // (Rectangle to Round and back used to come out as a square of a different size).
+    const dimsNow = {}; (Geo.SHAPES[S.shape].params || []).forEach(q => (dimsNow[q.k] = S.dims && S.dims[q.k] != null ? S.dims[q.k] : q.def));
+    const back = S.shapeBack;
+    if (match && back && back.shape === k && back.from === S.shape && back.now === JSON.stringify(dimsNow) && back.dims) dims = Object.assign({}, back.dims);
+    const prev = S.shape !== "free" && Geo.SHAPES[S.shape] ? { shape: S.shape, dims: dimsNow, from: k } : null;
+    S.shape = k; S.dims = dims; delete S.front; S.freeView = "border";
+    if (prev) { prev.now = JSON.stringify(dims); S.shapeBack = prev; } else delete S.shapeBack;
+    rebuildBed(); fullRender();
   }
   // ---------- step 2: the size of the bed ----------
   // Rectangle and island get plain-language sizes with big - and + buttons; a drawn bed gets its outline
   // button and a plain choice of which side people see it from. A summary line always shows the size.
-  const DIMLAB = { w: ["Length", "along the front edge"], d: ["Depth", "front to back"], dia: ["Across", "edge to edge"] };
+  const DIMLAB = { w: ["Length", "along the front edge"], d: ["Depth", "front to back"], dia: ["Across", "edge to edge"], cw: ["Notch length", "cut from the back right"], cd: ["Notch depth", "cut from the back right"], r: ["Size", "along each wall"] };
+  const DIMLAB_BY = { half: { w: ["Length", "along the fence or house"] } };
   let dimT = 0;
+  const dimSaid = {};   // the "that's outside the limits" line under each size box, kept while the step is redrawn
+  function forgetDimNotes() { if (!Object.keys(dimSaid).some(k => dimSaid[k])) return; Object.keys(dimSaid).forEach(k => delete dimSaid[k]); document.querySelectorAll("#dims .dimnote").forEach(n => { n.hidden = true; n.textContent = ""; }); }
   function renderDims() {
     const sh = Geo.SHAPES[S.shape], box = $("#dims"); box.innerHTML = ""; box.className = "dims dims-" + S.shape;
     const applySoon = () => { clearTimeout(dimT); dimT = setTimeout(() => { rebuildBed(); refresh(); }, 350); };
     sh.params.forEach(q => {
       const row = document.createElement("div"); row.className = "dimrow";
-      const [nm, sub] = DIMLAB[q.k] || [q.label, ""];
+      const [nm, sub] = (DIMLAB_BY[S.shape] || {})[q.k] || DIMLAB[q.k] || [q.label, ""];
       row.innerHTML = `<div class="dimlab"><b>${nm}</b><span>${sub}</span></div>`;
       const st = document.createElement("div"); st.className = "stepper";
       const mk = (t, title) => { const b = document.createElement("button"); b.type = "button"; b.className = "stbtn"; b.textContent = t; b.title = title; return b; };
@@ -669,12 +883,21 @@
       const unit = document.createElement("span"); unit.className = "stunit"; unit.textContent = "ft";
       const cur = () => (S.dims[q.k] != null ? S.dims[q.k] : q.def);
       const show = () => { const v = cur(); if (document.activeElement !== i) i.value = v; minus.disabled = v <= q.min; plus.disabled = v >= q.max; };
-      const set = (v, typing) => { if (!isFinite(v)) return; v = Math.max(q.min, Math.min(q.max, Math.round(v * 2) / 2)); S.dims[q.k] = v; if (!typing) i.value = v; show(); renderBedSummary(); applySoon(); };
+      const note = document.createElement("p"); note.className = "dimnote"; note.setAttribute("role", "status");
+      const say = () => { const t = dimSaid[S.shape + "." + q.k]; note.textContent = t || ""; note.hidden = !t; };
+      const set = (v, typing) => {
+        if (!isFinite(v)) return;
+        const asked = v; v = Math.max(q.min, Math.min(q.max, Math.round(v * 2) / 2));
+        // a number outside the limits isn't changed behind the visitor's back: the line under the box says what happened
+        dimSaid[S.shape + "." + q.k] = asked > q.max || asked < q.min ? `This can be ${q.min} to ${q.max} ft, so it is set to ${v}.` : "";
+        say();
+        S.dims[q.k] = v; if (!typing) i.value = v; show(); renderBedSummary(); applySoon();
+      };
       minus.onclick = () => set(cur() - 1); plus.onclick = () => set(cur() + 1);
       i.oninput = () => set(parseFloat(i.value), true);
       i.onchange = () => { set(parseFloat(i.value)); i.value = cur(); };
       i.onkeydown = e => { if (e.key === "Enter") i.blur(); };
-      st.append(minus, i, unit, plus); row.appendChild(st); box.appendChild(row); show();
+      st.append(minus, i, unit, plus); row.appendChild(st); box.appendChild(row); box.appendChild(note); say(); show();
     });
     if (S.shape === "free") {
       const draw = document.createElement("button"); draw.type = "button"; draw.className = "btn primary bp-draw"; draw.id = "btnDraw";
@@ -702,7 +925,7 @@
       b.onclick = () => {
         let next;
         if (v === "c") { if (on) return; next = ["c"]; }
-        else if (on) { next = cur.filter(x => x !== v); if (!next.length) { toast("Keep at least one side the bed is seen from."); return; } }
+        else if (on) { next = cur.filter(x => x !== v); if (!next.length) { nudge("Keep at least one side the bed is seen from.", b, null); return; } }
         else next = cur.filter(x => x !== "c").concat(v);
         S.front = next.length === 1 ? next[0] : next; S.freeView = next[0] === "c" ? "island" : "border";
         rebuildBed(); refresh(); renderDims();
@@ -722,23 +945,74 @@
     (Geo.SHAPES[S.shape].params || []).forEach(q => (d[q.k] = S.dims && S.dims[q.k] != null ? S.dims[q.k] : q.def));
     let size, area;
     if (S.shape === "rect") { size = `${fmt(d.w)} × ${fmt(d.d)} ft`; area = d.w * d.d; }
+    else if (bedDrag && bed) { size = `${fmt(bed.bb.w)} × ${fmt(bed.bb.h)} ft`; area = bed.area; }
     else if (S.shape === "circle") { size = `${fmt(d.dia)} ft across`; area = Math.PI * Math.pow(d.dia / 2, 2); }
     else { size = bed ? `About ${fmt(bed.bb.w)} × ${fmt(bed.bb.h)} ft` : ""; area = bed ? bed.area : 0; }
     el.innerHTML = size ? `<b>${size}</b><span>${Math.round(area)} sq ft</span>` : "";
     renderSteps();
   }
 
+  // Round dots on the bed, shown while Your bed is open: drag one and the bed follows on a half-foot grid, with the
+  // feet shown as you go. The picture keeps its scale during a drag (the bed has room to grow into), plants stay
+  // where they are until you let go, and the whole drag is one step for Undo.
+  let bedDrag = null, bedDotsOn = "";   // { frame } while a dot is being dragged
+  const dimNow = k => { const q = Geo.SHAPES[S.shape].params.find(x => x.k === k); return q ? (S.dims && S.dims[k] != null ? +S.dims[k] : q.def) : 0; };
+  const ftLabel = v => (Math.round(v * 2) / 2).toString().replace(/\.5$/, "½").replace(/^0½/, "½") + " ft";
+  function bedHandles() {
+    const card = $("#bedPanel");
+    if (!card || !card.classList.contains("open") || S.shape === "free" || !Geo.SHAPES[S.shape] || paint || armed || objArmed || pathDraw || window.Plan.isDrawing() || (window.Lesson && window.Lesson.on)) return null;
+    const sh = S.shape, w = dimNow("w"), d = dimNow("d"), bb = bed.bb; let dots, labels;
+    if (sh === "circle") { const D = dimNow("dia"); dots = [{ h: "dia", x: D, y: D / 2 }, { h: "diay", x: D / 2, y: D }]; labels = [{ side: "top", text: ftLabel(D) + " across" }]; }
+    else if (sh === "half") { dots = [{ h: "w", x: w, y: w / 2 }]; labels = [{ side: "top", text: ftLabel(w) }, { side: "left", text: ftLabel(w / 2) }]; }
+    else if (sh === "wedge") { const R = dimNow("r"); dots = [{ h: "r", x: R, y: R }]; labels = [{ side: "top", text: ftLabel(R) }, { side: "left", text: ftLabel(R) }]; }
+    else {
+      dots = [{ h: "w", x: w, y: d / 2 }, { h: "d", x: w / 2, y: d }, { h: "wd", x: w, y: d }];
+      if (sh === "lshape") { const cw = Math.min(dimNow("cw"), w - 1.5), cd = Math.min(dimNow("cd"), d - 1.5); dots[0].y = (d - cd) / 2; dots[1].x = (w - cw) / 2; dots.push({ h: "notch", x: w - cw, y: d - cd }); }
+      labels = [{ side: "top", text: ftLabel(w) }, { side: "left", text: ftLabel(d) }];
+    }
+    const pad = v => Math.max(2, Math.min(8, Math.round(v * 0.25)));
+    return { dots, labels, active: bedDrag ? bedDrag.h : null, frame: bedDrag ? bedDrag.frame : { w: bb.w + pad(bb.w), h: bb.h + pad(bb.h) } };
+  }
+  function bedDragStart(h) { clearSel(); objSel = -1; closePlantMenu(); const bh = bedHandles(); if (!bh) return; bedDrag = { h, frame: bh.frame, was: JSON.stringify(S.dims) }; clearTimeout(dimT); }
+  function bedDragTo(h, x, y) {
+    if (!bedDrag) return;
+    const P = {}; Geo.SHAPES[S.shape].params.forEach(q => (P[q.k] = q));
+    const F = bedDrag.frame, set = (k, v, cap) => { const q = P[k]; if (!q) return; S.dims[k] = Math.max(q.min, Math.min(q.max, cap == null ? 1e9 : cap, Math.round(v * 2) / 2)); };
+    if (h === "w" || h === "wd") set("w", x, Math.floor(F.w * 2) / 2);
+    if (h === "d" || h === "wd") set("d", y, Math.floor(F.h * 2) / 2);
+    if (h === "dia") set("dia", x, Math.floor(Math.min(F.w, F.h) * 2) / 2);
+    if (h === "diay") set("dia", y, Math.floor(Math.min(F.w, F.h) * 2) / 2);
+    if (h === "r") set("r", x, Math.floor(Math.min(F.w, F.h) * 2) / 2);
+    if (h === "notch") { set("cw", dimNow("w") - x, dimNow("w") - 1.5); set("cd", dimNow("d") - y, dimNow("d") - 1.5); }
+    if (S.shape === "half") S.dims.w = Math.min(S.dims.w, Math.floor(F.h * 4) / 2);   // it is half as deep as it is long
+    bed = Geo.buildBed(S); attachExtras();
+    renderPlanOnly();
+    // the number boxes follow
+    const ins = document.querySelectorAll("#dims .stepper input"); Geo.SHAPES[S.shape].params.forEach((q, i) => { if (ins[i]) ins[i].value = dimNow(q.k); });
+    renderBedSummary();
+  }
+  function bedDragEnd() {
+    if (!bedDrag) return;
+    const changed = bedDrag.was !== JSON.stringify(S.dims); bedDrag = null;
+    if (!changed) { renderPlan(); return; }
+    forgetDimNotes(); const had = S.placements.some(p => !p.c);
+    rebuildBed(); refresh(); renderDims();
+    toast("The bed is now " + ($("#bedSummary b") ? $("#bedSummary b").textContent.replace(/^About /, "about ") : "resized") + "." + (had ? " Your plants were re-arranged to fit. Undo takes it back." : ""), 3500);
+  }
   // Open the outline editor. It starts from the bed you have now (a drawn outline as drawn; a rectangle as
   // its corners; an island as a smooth 8-point loop) unless opts.fresh, which starts blank and clears the bed,
   // or opts.blank, which starts blank and keeps what's planted
   // when the new outline is saved. Nothing changes if the editor is cancelled.
   // Drawing, painting the sun, placing an object or starting over: the page moves to where the steps end, so the
   // bed plan sits right under the top bar. Every one of them stops at the same place.
-  function toStepsEnd() {
+  // Scrolls the bed plan up under the top bar. On wide screens the plan starts right after the steps. On a narrow
+  // one the Plants list comes between them, so there it scrolls to the plan itself (unless told to stay by the steps).
+  function toStepsEnd(stay) {
     requestAnimationFrame(() => {
-      const g = document.querySelector(".stepgrid"), bar = document.querySelector(".top"); if (!g) return;
-      const y = Math.max(0, g.getBoundingClientRect().bottom + scrollY - (bar ? bar.offsetHeight : 0) + 4);
-      if (Math.abs(y - scrollY) > 4) scrollTo({ top: y, behavior: "smooth" });
+      if (stay || FLOAT()) { if (stay) scrollTo({ top: 0, behavior: SMOOTH() }); return; }
+      const pc = document.getElementById("planCard"), bar = document.getElementById("stages"); if (!pc || !pc.offsetParent) return;
+      const y = Math.max(0, pc.getBoundingClientRect().top + scrollY - (bar ? bar.offsetHeight : 0) - 6);
+      if (Math.abs(y - scrollY) > 4) scrollTo({ top: y, behavior: Math.abs(y - scrollY) > 1500 ? "instant" : SMOOTH() });   // a long way: jump, do not glide
     });
   }
   function startDraw(opts) {
@@ -767,9 +1041,9 @@
     renderShapesPanel();
     if (!Seen.has("draw")) setTimeout(() => window.Plan.drawLesson(), 450);   // the first time: a short lesson on the drawing tools
     // the line under the plan describes the outline being drawn, not the old bed
-    $("#stats").innerHTML = "<span><b>Drawing your own outline</b> · Save shape when you're done (or press Done in step 2)</span>";
+    $("#stats").innerHTML = "<span><b>Drawing your own outline</b> · Press Save shape when you're done</span>";
     showPlanTools();
-    $("#notice").style.display = "none";
+    { const nb = $("#notice"); if (nb) nb.style.display = "none"; }
   }
 
   // natives and/or garden favorites: a native sold at garden centers counts as both
@@ -789,9 +1063,21 @@
     if (p.invasive && pr.invasive === false) return false;
     return true;
   }
-  function passes(p) {
+  // why a plant is left out by the garden choices: [{ step, why }], empty when it fits
+  function whyLeftOut(p) {
+    const pr = S.prefs, out = [], words = { full: "full sun", part: "part shade", shade: "shade" };
+    if (!p.sun.some(x => pr.sun.includes(x))) out.push({ step: "sun", why: "it needs " + p.sun.map(x => words[x]).join(" or ") + ", and your bed has none" });
+    if (!originOk(p, pr.origin)) out.push({ step: "kind", why: (p.native && !p.gfav ? "Michigan natives" : "garden favorites") + " are switched off" });
+    const kd = p.annual ? "annual" : p.shrub ? "shrub" : p.kind;
+    if (!pr.kinds.includes(kd)) out.push({ step: "kind", why: ((KINDS.find(x => x[0] === kd) || [0, "that kind of plant"])[1]).toLowerCase() + " are switched off" });
+    const av = (key, on) => { if (on && pr[key] === false) out.push({ step: "avoid", why: "you left out " + AVOID.find(a => a.key === key).label.toLowerCase() }); };
+    av("toxic", !!p.toxic); av("daisy", p.fam === "daisy"); av("deer", deerEats(p)); av("tender", window.isTender(p)); av("invasive", !!p.invasive);
+    return out;
+  }
+  const STEP_NAME = { name: "Garden name", kind: "What kind of garden?", avoid: "Plants to watch out for", bed: "Shape and size", objects: "Things in the bed", sun: "Sun and shade" };
+  function passes(p, anyChoice) {
     const f = S.filter, h = Geo.hMean(p);
-    if (!matchesPrefs(p) && !(counts()[p.id] > 0)) return false;
+    if (!anyChoice && !f.all && !matchesPrefs(p) && !(counts()[p.id] > 0)) return false;
     if (f.sun && !(p.sun && p.sun.includes(f.sun))) return false;   // the light filter: plants that grow in that light
     if (f.height === "low" && !(p.hHi < 12)) return false;
     if (f.height === "mid" && !(h >= 12 && h <= 30)) return false;
@@ -803,7 +1089,7 @@
   const SUNS = [["full", "Full sun (6+ hours)"], ["part", "Part shade (3–6 hours)"], ["shade", "Shade (under 3 hours)"]];
   const ORIGINS = [["nat", "Michigan natives"], ["gar", "Garden favorites ◆"]];
   function prefChanged() {
-    renderChips(); renderLibrary(); renderBloom(); renderName(); save();
+    renderChips(); renderLibrary(); renderBloom(); renderName(); save(); if (pickerEl) pickerGrid();
     const c = counts(), bad = PL.filter(p => c[p.id] > 0 && !matchesPrefs(p));
     const old = document.getElementById("prefAsk"); if (old) old.remove();
     if (!bad.length) {
@@ -813,16 +1099,18 @@
       const ov2 = document.createElement("div"); ov2.id = "prefAsk"; ov2.className = "modalov";
       ov2.innerHTML = `<div class="modalbox" role="dialog" aria-modal="true"><h3>Put your plants back?</h3><p>You removed ${n === 1 ? "this plant" : "these plants"} when you changed your choices: <b>${names}</b>.</p><p>They match again. Would you like to put ${n === 1 ? "it" : "them"} back in your planner?</p><div class="askbtns"><button class="btn" id="paBack" type="button">Put ${n === 1 ? "it" : "them"} back</button> <button class="btn" id="paNo" type="button">No thanks</button></div></div>`;
       document.body.appendChild(ov2);
-      $("#paNo").onclick = () => { back.forEach(p => delete S.removed[p.id]); save(); ov2.remove(); };
-      $("#paBack").onclick = () => { notice = ""; noFit = []; back.forEach(p => { addMany(p.id, S.removed[p.id]); delete S.removed[p.id]; }); ov2.remove(); refresh(); save(); toast("Put back " + back.map(p => p.name).join(", ") + "."); };
+      const rel2 = window.Dialog.hold(ov2.querySelector(".modalbox"), { label: "Put your plants back?", initial: "#paBack" });
+      $("#paNo").onclick = () => { back.forEach(p => delete S.removed[p.id]); save(); ov2.remove(); rel2(); };
+      $("#paBack").onclick = () => { notice = ""; noFit = []; back.forEach(p => { addMany(p.id, S.removed[p.id]); delete S.removed[p.id]; }); ov2.remove(); rel2(); refresh(); save(); toast("Put back " + back.map(p => p.name).join(", ") + "."); };
       return;
     }
     const ov = document.createElement("div"); ov.id = "prefAsk"; ov.className = "modalov";
     const names = bad.map(p => esc(p.name) + " (" + c[p.id] + ")").join(", ");
     ov.innerHTML = `<div class="modalbox" role="dialog" aria-modal="true"><h3>Remove these plants?</h3><p>${bad.length === 1 ? "This plant doesn't" : "These plants don't"} match your new choices: <b>${names}</b>.</p><p>Would you like to remove ${bad.length === 1 ? "it" : "them"} from your planner? If you keep ${bad.length === 1 ? "it" : "them"}, nothing changes.</p><div class="askbtns"><button class="btn" id="paYes" type="button">Remove ${bad.length === 1 ? "it" : "them"}</button> <button class="btn" id="paNo" type="button">Keep ${bad.length === 1 ? "it" : "them"}</button></div></div>`;
     document.body.appendChild(ov);
-    $("#paNo").onclick = () => ov.remove();
-    $("#paYes").onclick = () => { S.removed = S.removed || {}; bad.forEach(p => { const n = c[p.id]; removePlant(p.id); S.removed[p.id] = n; }); ov.remove(); refresh(); save(); toast("Removed " + bad.map(p => p.name).join(", ") + "."); };
+    const rel = window.Dialog.hold(ov.querySelector(".modalbox"), { label: "Remove these plants?", initial: "#paNo" });
+    $("#paNo").onclick = () => { ov.remove(); rel(); };
+    $("#paYes").onclick = () => { S.removed = S.removed || {}; bad.forEach(p => { const n = c[p.id]; removePlant(p.id); S.removed[p.id] = n; }); ov.remove(); rel(); refresh(); save(); toast("Removed " + bad.map(p => p.name).join(", ") + "."); };
   }
   // ---------- steps 1 to 4 fold down when done ----------
   function stepSummary(k) {
@@ -837,41 +1125,135 @@
     const out = AVOID.filter(a => pr[a.key] === false).map(a => ({ toxic: "toxic plants", deer: "deer favorites", tender: "plants needing winter care", daisy: "daisy family", invasive: "plants that can escape" }[a.key]));
     return (out.length ? "Leaving out <b>" + out.join(", ") + "</b>" : "<b>Nothing left out</b>") + " · " + PL.filter(matchesPrefs).length + " plants match";
   }
-  // Only one step is open at a time: the one you opened with Edit, or else the first one not done yet. On a
-  // wide screen an open step floats over the page (its slot keeps the folded size), so nothing shifts.
-  const FLOAT = () => !(window.matchMedia && window.matchMedia("(max-width: 1050px)").matches);
-  function curStep() { return Object.keys(STEPS_UI).find(n => !(S.done && S.done[n])); }
-  // Your bed, Add objects and How much sun? change the bed plan, so on a wide screen they open in the left
-  // column beside it (where the Plants list is; Plants comes back on Done). Their box in the grid stays folded.
-  const SIDE = new Set(["bed", "objects", "sun"]), HOME = {}, PH = {};
+  // ---------- the four stages: Plants, Bed, Arrange, Finish ----------
+  // They are parts of the one page. Only the current stage's parts are shown (each is marked data-st in index.html).
+  // Nothing is locked: any stage can be opened at any time, and the browser's Back button returns to the one before.
+  const STAGES = ["plants", "bed", "arrange", "finish"], BED_ORDER = ["bed", "sun", "objects"];
+  let stage = "arrange";
+  const FLOAT = () => !(window.matchMedia && window.matchMedia("(max-width: 899px)").matches);   // wide enough for two columns
+  const openKey = () => Object.keys(STEPS_UI).find(n => { const c = $(STEPS_UI[n]); return c && c.classList.contains("open"); });
+  // leave one part of the Bed stage tidy: a half-drawn outline is saved, a half-drawn path is finished, painting is saved
+  function settleStep(k) {
+    if (k === "bed" && !settleBed()) return false;
+    if (k === "objects") settleObjects2();
+    if (k === "sun") endSunStep();
+    if (k === "bed") forgetDimNotes();
+    return true;
+  }
+  // put the open part away
+  // open one part by its old step name, from anywhere (notes like "change it in Sun and shade" use this)
+  function showStep(k) {
+    if (k === "kind" || k === "avoid") { goStage("plants"); const c = $(k === "kind" ? "#prefCard" : "#avoidCard"); setFold(c, true); c.scrollIntoView({ behavior: SMOOTH(), block: "nearest" }); return; }
+    if (k === "name") { goStage("bed"); const i = $("#gName"); if (i) i.focus(); return; }
+    if (!STEPS_UI[k]) return;
+    if (stage !== "bed") { goStage("bed", { step: k }); return; }
+    for (const o of [...openSteps]) { if (o !== k && !settleStep(o)) return; }
+    openSteps.clear(); openSteps.add(k); renderSteps();
+  }
+  // the short line under each stage's name
+  function stageNotes() {
+    const np = (S.picks || []).filter(id => byId[id]).length, n = S.placements.length;
+    const sz = $("#bedSummary"), size = sz && sz.querySelector("b") ? sz.querySelector("b").textContent.replace(/^About /, "") : "";
+    const lab = window.Plan.ZONE_LAB, mixed = sunActive() && [...sunInBed()].some(z => z !== sunBase());
+    const light = sunActive() ? (mixed ? "mostly " : "") + lab[sunBase()].toLowerCase() : "sun not set";
+    return {
+      plants: np ? np + (np === 1 ? " kind picked" : " kinds picked") : "Pick what you love",
+      bed: size ? size + " · " + light : "Shape, size and sun",
+      arrange: n ? n + (n === 1 ? " plant placed" : " plants placed") : "Place your plants",
+      finish: "Print your guide"
+    };
+  }
+  function renderStages() {
+    if (!S || !bed) return;
+    const t = stageNotes();
+    document.querySelectorAll("#stages .stage").forEach(b => {
+      const k = b.dataset.stage, on = k === stage, sum = b.querySelector(".sg-sum");
+      if (sum.textContent !== t[k]) sum.textContent = t[k];
+      b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+    const nx = $("#toFinish"), note = $("#arrNextNote");
+    if (nx) { const n = S.placements.length; nx.classList.toggle("primary", n > 0); if (note) note.textContent = n ? "Happy with it? The timeline, the shopping list and your PDF guide are next." : ""; }
+    syncFinish();
+  }
+  // the top of the Finish stage: the guide's name, and a way back when the bed has no plants yet
+  function syncFinish() {
+    const lede = $("#finLede"), nm = $("#finName"); if (!lede) return;
+    const n = S.placements.length, name = (S.name || "").trim();
+    lede.innerHTML = n ? "Look over the year, the heights and the shopping list below. Then make the PDF guide to print and take outside."
+      : 'Your bed has no plants yet, so there is nothing to print. <button type="button" class="whybtn" id="finBack">Go to Arrange</button> and press <b>Suggest a planting</b>.';
+    const fb = $("#finBack"); if (fb) fb.onclick = () => goStage("arrange", { focus: true });
+    nm.innerHTML = (name ? "The guide is titled <b>" + esc(name) + "</b>. " : "Your garden has no name yet. ") + '<button type="button" class="whybtn" id="finRename">' + (name ? "Change the name" : "Give it a name") + "</button>";
+    $("#finRename").onclick = () => showStep("name");
+  }
+  // Go to a stage. o.step: the part of Bed to open; o.focus: move the keyboard there too (the "Next" buttons);
+  // o.pop: the browser's Back or Forward brought us here; o.replace: don't add a step to the browser's history.
+  function goStage(s, o) {
+    o = o || {}; if (!STAGES.includes(s)) s = "arrange";
+    const from = stage, same = document.body.dataset.stage === s;
+    if (!same) {
+      // put away whatever was going on in the stage being left
+      if (window.Plan.isDrawing() && !window.Plan.finishDraw()) window.Plan.cancelDraw();
+      settleObjects2();
+      if (paint) endSunStep();
+      if (armed) armed = null;
+      closePlantMenu(); closeAddCard(); if ((selAll().length || objSel >= 0) && !(from === "finish" && s === "arrange" && objSel < 0)) deselect();
+      if (from === "arrange" && (season != null || seasonTimer)) setSeason(0);
+      if (chkOpen) { chkOpen = false; const cc = $("#checkCard"); cc.hidden = true; cc.innerHTML = ""; const ch = $("#chkChip"); if (ch) { ch.classList.remove("on"); ch.setAttribute("aria-expanded", "false"); ch.hidden = !chk.shown.length; } window.Plan.setRing(null); }
+      forgetDimNotes(); openSteps.clear();
+    }
+    stage = s; document.body.dataset.stage = s;
+    try { sessionStorage.setItem("pbp.stage", s); } catch (e) { /* private mode */ }
+    if (s === "bed") { if (o.step && STEPS_UI[o.step]) { openSteps.clear(); openSteps.add(o.step); } else if (!openSteps.size) openSteps.add("bed"); }
+    if (!o.pop) { try { if (o.replace || same) history.replaceState({ stage: s }, "", "#" + s); else history.pushState({ stage: s }, "", "#" + s); } catch (e) { /* a page opened as a file */ } }
+    renderSteps();
+    if (same) return true;
+    if (s === "plants") pickerRefresh();
+    else if (s === "finish") { renderBloom(); renderOrder(); renderShop(); }
+    else { renderLibrary(); renderPlan(); }
+    scrollTo({ top: 0, behavior: "instant" }); const lc = $(".left"); if (lc) lc.scrollTop = 0;
+    if (o.focus) { const t = s === "plants" ? $("#pickCard") : s === "bed" ? $("#bedTabs .bedtab.on") : s === "arrange" ? $("#planCard") : $("#finishCard"); if (t) t.focus({ preventScroll: true }); }
+    return true;
+  }
+  { const hdr = $(".top"), bar = $("#stages"), root = document.documentElement;
+    const fit = () => { if (!hdr || !bar) return; if (getComputedStyle(hdr).position === "sticky") root.style.setProperty("--top-h", hdr.offsetHeight + "px"); else root.style.removeProperty("--top-h"); root.style.setProperty("--bar-h", bar.offsetHeight + "px"); };
+    fit(); window.addEventListener("resize", fit); if (window.ResizeObserver) new ResizeObserver(fit).observe(hdr); }
+  window.addEventListener("popstate", () => { const h = location.hash.slice(1); if (STAGES.includes(h) && h !== stage && !Work.on) goStage(h, { pop: true }); });
+  document.querySelectorAll("#stages .stage").forEach(b => b.addEventListener("click", () => { if (Work.on) return; if (b.dataset.stage === stage) scrollTo({ top: 0, behavior: SMOOTH() }); else goStage(b.dataset.stage); }));
+  $("#toFinish").addEventListener("click", () => goStage("finish", { focus: true }));
+  $("#finPdf").addEventListener("click", () => $("#btnPdf").click());
+  $("#finSave").addEventListener("click", () => $("#btnSave").click());
+  document.querySelectorAll(".fin-jump [data-to]").forEach(b => b.addEventListener("click", () => { const c = document.getElementById(b.dataset.to); if (c) c.scrollIntoView({ behavior: SMOOTH(), block: "start" }); }));
+  $("#skipLink").addEventListener("click", e => { e.preventDefault(); if (stage !== "arrange" && stage !== "bed") goStage("arrange"); $("#planCard").focus(); });
+  // "What kind of garden?" and "Plants to watch out for" sit beside the photos; on a narrow screen each folds to one line
+  function setFold(card, on) { card.classList.toggle("open", on); const t = card.querySelector(".foldtog"); t.setAttribute("aria-expanded", on ? "true" : "false"); t.textContent = on ? "Close" : "Change"; }
+  document.querySelectorAll(".fold").forEach(card => {
+    card.querySelector(".foldtog").addEventListener("click", e => { e.stopPropagation(); setFold(card, !card.classList.contains("open")); });
+    card.querySelector(".foldhead").addEventListener("click", () => { if (!FLOAT()) setFold(card, !card.classList.contains("open")); });
+  });
   function renderSteps() {
-    const cur = curStep(), float = FLOAT(), side = $("#sideStep");
-    let sideOn = false;
     Object.keys(STEPS_UI).forEach(k => {
       const card = $(STEPS_UI[k]); if (!card) return;
-      if (!HOME[k]) HOME[k] = card.parentElement;
-      const slot = HOME[k], done = !!(S.done && S.done[k]), open = openSteps.has(k) || (!openSteps.size && k === cur);
-      const toSide = !!(side && float && open && SIDE.has(k));
-      if (toSide) { if (card.parentElement !== side) side.appendChild(card); }
-      else if (card.parentElement !== slot) slot.appendChild(card);
-      if (!PH[k]) { PH[k] = document.createElement("div"); PH[k].className = "card step-ph"; PH[k].onclick = () => card.scrollIntoView({ behavior: "smooth", block: "nearest" }); }
-      if (toSide) {
-        PH[k].innerHTML = `<div class="stephead"><h2>${esc(card.querySelector(".stephead h2").textContent.replace("✓", "").trim())}</h2></div><div class="ph-tag">Open beside the bed plan</div>`;
-        if (PH[k].parentElement !== slot) slot.insertBefore(PH[k], slot.firstChild);
-      } else PH[k].remove();
-      sideOn = sideOn || toSide;
-      card.classList.toggle("done", done);
-      card.querySelector(".stepsum").innerHTML = done ? stepSummary(k) : "Not done yet";
-      const tog = card.querySelector(".steptog");
-      card.classList.remove("open"); tog.textContent = "Edit"; tog.className = "steptog btn"; tog.hidden = false;
-      let fh = 0;
-      if (!toSide) { slot.classList.remove("open"); slot.style.height = ""; fh = card.offsetHeight; }
+      const open = stage === "bed" && openSteps.has(k);
+      card.querySelector(".stepsum").innerHTML = stepSummary(k);
+      // the header's button is what the keyboard and screen readers use; a click anywhere on a folded part opens it
+      const tog = card.querySelector(".steptog"), title = card.querySelector(".stephead h2").textContent.trim();
+      tog.textContent = title; tog.setAttribute("aria-expanded", open ? "true" : "false");
       card.classList.toggle("open", open);
-      if (open) { tog.textContent = "Done"; tog.className = "steptog btn primary"; tog.hidden = !done; }
-      const fl = open && float && !toSide;
-      slot.classList.toggle("open", fl); slot.style.height = fl ? fh + "px" : "";
+      const tb = document.querySelector('#bedTabs [data-step="' + k + '"]'); if (tb) { tb.classList.toggle("on", open); if (open) tb.setAttribute("aria-current", "true"); else tb.removeAttribute("aria-current"); }
     });
-    const lib = $("#libCard"); if (lib) lib.hidden = sideOn;
+    { const on = (document.querySelector("#bedPanel.open, #objCard.open, #sunCard.open") || {}).id || ""; if (on !== bedDotsOn) { bedDotsOn = on; if (bed && S) requestAnimationFrame(() => { if (!bedDrag) renderPlanOnly(); }); } }   // the size dots come and go with Shape and size
+    const lib = $("#libCard"); if (lib) lib.hidden = false;
+    { const a = $("#prefSum"), b = $("#avoidSum"); if (a) a.innerHTML = stepSummary("kind"); if (b) b.innerHTML = stepSummary("avoid"); }
+    renderStages();
+  }
+  // bring the part of the Bed stage that just opened into view (the left column scrolls by itself on a wide screen)
+  function seeOpenStep() {
+    requestAnimationFrame(() => {
+      const tabs = $("#bedTabs"), lc = $(".left"); if (!tabs || stage !== "bed") return;
+      if (FLOAT()) { if (lc) lc.scrollTop = 0; if (scrollY > 0) scrollTo({ top: 0, behavior: SMOOTH() }); return; }
+      const bar = $("#stages"), top = tabs.getBoundingClientRect().top, want = (bar ? bar.offsetHeight : 0) + 8;
+      if (top < want || top > innerHeight * 0.5) scrollTo({ top: Math.max(0, scrollY + top - want), behavior: SMOOTH() });
+    });
   }
   let stepResizeT = null;
   window.addEventListener("resize", () => { clearTimeout(stepResizeT); stepResizeT = setTimeout(() => renderSteps(), 150); });
@@ -880,7 +1262,7 @@
   function settleBed() {
     if (!window.Plan.isDrawing()) return true;
     if (window.Plan.finishDraw()) return true;
-    toast("Click at least 3 corners on the bed plan to draw your bed, or pick Rectangle or Round island.", 4500);
+    toast("Click at least 3 corners on the bed plan to draw your bed, or pick one of the shape pictures.", 4500);
     return false;
   }
   function settleObjects2() {
@@ -888,29 +1270,40 @@
     if (pathDraw || objArmed) { pathDraw = null; objArmed = null; renderPlan(); }
     return true;
   }
+  // "Next" at the foot of a part of the Bed stage: on to the next part, and after the last one on to Arrange
   function completeStep(k, scroll) {
-    if (k === "bed" && !settleBed()) return false;
-    if (k === "objects") settleObjects2();
-    if (k === "sun") endSunStep();
-    S.done = S.done || {}; S.done[k] = true; openSteps.delete(k); save(); renderSteps();
-    if (scroll) {
-      // on a phone the steps are stacked, so bring the next one into view; on a wide screen they all sit in one row
-      // at the top and the page stays where it is
-      const next = Object.keys(STEPS_UI).find(n => !S.done[n]); const el = next ? $(STEPS_UI[next]) : $("#libCard"); if (el && !FLOAT()) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      if (next === "sun") startSunStep();   // moving on to step 4 opens the sun palette on the plan
-    }
+    if (!settleStep(k)) return false;
+    S.done = S.done || {}; S.done[k] = true; openSteps.delete(k);
+    const after = BED_ORDER[BED_ORDER.indexOf(k) + 1];
+    save();
+    if (scroll && stage === "bed") {
+      if (after) { openSteps.clear(); openSteps.add(after); renderSteps(); seeOpenStep(); }
+      else goStage("arrange", { focus: true });
+    } else renderSteps();
     return true;
   }
   // The sun step works on the plan. The first time it opens, the painting lesson plays and leaves the palette open;
   // the palette's Done saves what was painted and finishes the step.
-  function startSunStep() {
-    if (paint || window.Plan.isDrawing()) return;
-    // nothing starts by itself: the step asks for the bed's main light, and its button goes on to painting
-  }
   // The sun step asks what light most of the bed gets. The first time someone goes on to paint, a short lesson
   // plays on the plan (sunLesson): it points at each tool on the palette, shows a stroke being painted, then hands over.
   function needSunAsk() { return !Seen.has("sun") && !Object.keys(S.sun.cells).length; }   // the lesson hasn't been seen yet
-  const needBase = () => { if (S.sunBase) return false; toast("First pick the light most of the bed gets.", 3500); return true; };
+  // nothing chosen yet: say so right under the three choices (opening the step if it is put away), not far away
+  const needBase = () => {
+    if (S.sunBase) return false;
+    if (!$("#sunCard").classList.contains("open")) showStep("sun");
+    const line = $("#sunNeed"); line.hidden = false; line.textContent = "First pick the light most of the bed gets.";
+    const box = $("#pSunBase"); box.classList.remove("nudged"); void box.offsetWidth; box.classList.add("nudged"); setTimeout(() => box.classList.remove("nudged"), 2200);
+    if (box.scrollIntoView) box.scrollIntoView({ behavior: SMOOTH(), block: "nearest" });
+    return true;
+  };
+  // The three-way question, asked when something needs the bed's light and it was never set (Suggest a planting,
+  // painting from the Sun menu). Picking one sets it, marks the step done, and carries on.
+  function askSunBase(then, why) {
+    const pick = k => () => { setSunBase(k); S.done = S.done || {}; S.done.sun = true; save(); renderSteps(); then && then(); };
+    askChoice("How much sun does the bed get?", [why || "Plants are only placed where the light suits them, so the planner needs to know this first.",
+      "Count only direct sun that lands on the bed, over a summer day. Pick the light most of the bed gets. You can change it, or paint spots that are different, any time: go to Bed, then Sun and shade."],
+      SUNS.map(([k, label]) => [label, pick(k)]), { plain: true });
+  }
   function sunLesson(opts) {
     if (window.Lesson.on) return; opts = opts || {};
     if (!S.sunBase) S.sunBase = "full";
@@ -952,12 +1345,12 @@
         Seen.set("sun");
         if (paint) { paint.size = 2; paint.brush = defaultBrush(); if (opts.fromStep) paint.fromStep = true; }
         save(); renderPaintBar(); renderPlan(); syncSunPrefs(); renderChips();
-        toast("Your turn. The bed is " + L[sunBase()].toLowerCase() + ": paint any spots that are different, then press " + (Tour.on ? "Next" : "Done") + ".", 6000);
+        toast("Your turn. The bed is " + L[sunBase()].toLowerCase() + ": paint any spots that are different, then press Finish painting.", 6000);
       }
     });
   }
   // the light most of the bed gets: the whole bed is that color except where another light is painted
-  function setSunBase(k) { S.sunBase = k; save(); renderPaintBar(); renderPlan(); syncSunPrefs(); renderChips(); }
+  function setSunBase(k) { S.sunBase = k; $("#sunNeed").hidden = true; save(); renderPaintBar(); renderPlan(); syncSunPrefs(); renderChips(); }
   function endSunStep() {
     if (!paint) return;
     paint = null; save(); renderPaintBar(); renderPlan(); syncSunPrefs();
@@ -971,13 +1364,58 @@
     Object.keys(Geo.OBJ).forEach(t => {
       const b = document.createElement("button"); b.type = "button"; b.className = "objbtn" + (objArmed === t || (t === "path" && pathDraw) ? " on" : "");
       b.innerHTML = `${objIcon(t)}<b>${esc(Geo.OBJ[t].label.replace(" / shrub row", ""))}</b><span>${objSize(t)}</span>`;
-      b.title = Geo.OBJ[t].note || ""; b.onclick = () => { if (!Seen.has("objects")) { objLesson(t); if (window.Lesson.on) return; } armObject(t); toStepsEnd();
+      b.title = Geo.OBJ[t].note || ""; b.addEventListener("pointerdown", e => trayDown(e, t)); b.addEventListener("dragstart", e => e.preventDefault());
+      b.onclick = () => { if (eatTrayClick && Date.now() - eatTrayClick < 200) return; if (!Seen.has("objects")) { objLesson(t); if (window.Lesson.on) return; } armObject(t); toStepsEnd();
         toast(t === "path" ? "Click points along the bed for the path, then Finish (or double-click)." : "Now click the bed where the " + Geo.OBJ[t].label.toLowerCase().replace(" / shrub row", "") + " goes.", 3500); };
       grid.appendChild(b);
     });
     const c = {}; S.objects.forEach(o => (c[o.t] = (c[o.t] || 0) + 1));
     const have = Object.keys(c).map(t => objPlural(t, c[t]));
-    $("#objList").innerHTML = have.length ? `<b>On the bed:</b> ${have.join(", ")}. Click one on the plan to move, resize or remove it.` : "Nothing yet. Skip this step if there's nothing in the bed.";
+    $("#objList").innerHTML = have.length ? `<b>On your bed:</b> ${have.join(", ")}. ${TOUCH ? "Tap" : "Click"} one on the bed to resize, turn or remove it.` : "Nothing added yet. That's fine if the bed is empty.";
+  }
+  // Drag an object out of the tray and let go over the bed: it lands right there. With a mouse the drag starts at
+  // once; with a finger, press and hold first (a plain swipe still scrolls the page). A path is drawn, not dragged.
+  let trayDrag = null, eatTrayClick = 0;
+  function trayDown(e, t) {
+    if (e.button !== 0 || t === "path" || (window.Lesson && window.Lesson.on) || document.body.classList.contains("touring") || window.Plan.isDrawing()) return;
+    const touch = e.pointerType === "touch", def = Geo.OBJ[t], d = { t, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, on: false, id: e.pointerId, ok: false };
+    trayDrag = d;
+    const start = () => {
+      if (d.on || trayDrag !== d) return;
+      d.on = true; if (touch && navigator.vibrate) try { navigator.vibrate(10); } catch (_) {}
+      if (paint) { paint = null; renderPaintBar(); } armed = null; objArmed = null; pathDraw = null; clearSel(); objSel = -1; closeAddCard(); renderPlan();
+      const g = document.createElement("div"); g.className = "objghost"; g.innerHTML = objPic(t) + '<span></span>'; document.body.appendChild(g); d.g = g;
+      document.body.classList.add("objdragging"); place();
+    };
+    const place = () => {
+      if (!d.g) return;
+      const r = $("#plan").getBoundingClientRect(), over = d.x >= r.left && d.x <= r.right && d.y >= r.top && d.y <= r.bottom, pt = window.Plan.clientToBed(d.x, d.y);
+      d.ok = over && Geo.pip(bed.poly, pt.x, pt.y);
+      const ppf = window.Plan.pxPerFt(), w = over ? Math.max(26, def.w * ppf) : 46, h = over ? Math.max(26, (def.shape === "circ" ? def.w : def.h) * ppf) : 46;
+      d.g.style.width = Math.max(w, h) + "px"; d.g.style.height = Math.max(w, h) + "px"; d.g.style.left = d.x + "px"; d.g.style.top = d.y + "px";
+      d.g.classList.toggle("ok", d.ok); d.g.classList.toggle("off", !d.ok);
+      d.g.querySelector("span").textContent = d.ok ? "Let go to put it here" : over ? "Not on the bed" : "Drag onto the bed";
+    };
+    const hold = touch ? setTimeout(start, 350) : null;
+    const noScroll = ev => { if (d.on) ev.preventDefault(); };
+    const move = ev => {
+      if (ev.pointerId !== d.id) return;
+      d.x = ev.clientX; d.y = ev.clientY;
+      if (!d.on) { const dist = Math.hypot(d.x - d.sx, d.y - d.sy); if (touch) { if (dist > 8) finish(null); return; } if (dist < 6) return; start(); }
+      ev.preventDefault(); place();
+    };
+    const finish = ev => {
+      clearTimeout(hold);
+      document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", finish); document.removeEventListener("pointercancel", finish); document.removeEventListener("touchmove", noScroll);
+      if (trayDrag === d) trayDrag = null;
+      if (!d.on) return;
+      eatTrayClick = Date.now(); if (d.g) d.g.remove(); document.body.classList.remove("objdragging");
+      if (!ev || ev.type !== "pointerup") return;
+      if (d.ok) { const pt = window.Plan.clientToBed(d.x, d.y); Seen.set("objects"); addObjectAt(t, pt.x, pt.y); }
+      else toast("Let go over the bed to put the " + objWord(t) + " there. Or " + (TOUCH ? "tap" : "click") + " it here, then " + (TOUCH ? "tap" : "click") + " the bed.", 4500);
+    };
+    document.addEventListener("pointermove", move, { passive: false }); document.addEventListener("pointerup", finish); document.addEventListener("pointercancel", finish);
+    document.addEventListener("touchmove", noScroll, { passive: false });
   }
   // A short lesson for this step, played on the plan the first time an object is picked (and from "Show me how"):
   // a pointer puts a birdbath down, moves it, resizes it and lays a path. Nothing it does is kept.
@@ -994,7 +1432,7 @@
     // the plants step out of view while the lesson plays, so the objects are easy to see; they come back when it ends
     const keepPl = S.placements;
     const restore = step => { const m = document.getElementById("plantMenu"); if (m) m.remove(); S.placements = step ? [] : keepPl; S.objects = JSON.parse(keep); objSel = -1; objArmed = null; pathDraw = null; attachExtras(); renderObjStep(); renderPlanOnly(); renderSelCard(); };
-    const btn = t => { const i = Object.keys(Geo.OBJ).indexOf(t), b = $("#objGrid").children[i]; return b && b.offsetParent ? b : $("#mAdd"); };
+    const btn = t => { const i = Object.keys(Geo.OBJ).indexOf(t), b = $("#objGrid").children[i]; return b && b.offsetParent ? b : $("#mMore"); };
     const put = (x, y) => { S.objects.push({ t: "birdbath", x, y, w: 2, h: 2, rot: 0 }); objSel = S.objects.length - 1; attachExtras(); renderPlanOnly(); return S.objects[objSel]; };
     const sideBySide = () => { const g = $("#objGrid"); return g.offsetParent && g.getBoundingClientRect().right <= $("#planWrap").getBoundingClientRect().left; };
     // beside the plan: the Add objects box stays lit the whole time and the card sits right under it
@@ -1039,60 +1477,52 @@
     window.Lesson.run({
       kick: "Adding objects", last: "Got it", reset: restore,
       steps: [
-        { t: "What's in the bed?", under, target: () => [sideBySide() ? $("#objCard") : $("#objGrid").offsetParent ? $("#objGrid") : $("#mAdd")],
-          html: "Paths, rocks, a birdbath, shrubs, a tree: add anything that's in the bed or going into it <b>before the plants</b>. The plants are then laid out around them." },
+        { t: "What's in the bed?", under, target: () => [sideBySide() ? $("#objCard") : $("#objGrid").offsetParent ? $("#objGrid") : $("#mMore")],
+          html: "Paths, rocks, a birdbath, shrubs, a tree: add anything that's in the bed or going into it. The plants are then laid out around them." },
         { t: "Put one on the bed", target: whole, lit: box, under, below: true, demo: place, html: tap + " an object, then " + tapl + " the bed where it goes." },
         { t: "Move it, resize it", target: whole, lit: box, under, below: true, demo: moveSize, html: "<b>Drag</b> an object to move it. " + tap + " it and drag a <b>white dot</b> to make it bigger or smaller." },
         { t: "Lay a path", target: whole, lit: box, under, below: true, demo: path, html: "Pick <b>Path</b>, then " + tapl + " points along the bed. " + (TOUCH ? "Tap <b>Finish</b>" : "Double-click (or press <b>Finish</b>)") + " to end it. Drag its white dots to bend it, and the orange dot for width." },
-        { t: "Copy, turn or remove", target: whole, lit: box, under, below: true, demo: menu, html: (TOUCH ? "<b>Press and hold</b>" : "<b>Right-click</b>") + " an object for its menu: <b>Duplicate</b>, <b>Turn 90°</b> or <b>Remove</b>. <span class='sl-note'>This was only a demonstration. Nothing was added to your bed.</span>" }
+        { t: "Copy, turn or remove", target: whole, lit: box, under, below: true, demo: menu, html: tap + " an object and a small bar shows over it: <b>Resize</b>, <b>Turn</b> and <b>Remove</b>. For a copy, " + (TOUCH ? "press and hold it" : "right-click it") + " and choose <b>Duplicate</b>, as shown here. <span class='sl-note'>This was only a demonstration. Nothing was added to your bed.</span>" }
       ],
       onClose() {
         Seen.set("objects");
         // carry on with the object that was clicked before the lesson started
-        if (picked && Geo.OBJ[picked]) { armObject(picked); toast(picked === "path" ? "Your turn. " + tap + " points along the bed for the path, then Finish." : "Your turn. " + tap + " the bed where the " + Geo.OBJ[picked].label.toLowerCase().replace(" / shrub row", "") + " goes.", 5000); }
-        else toast("Your turn. " + tap + " an object, then " + tapl + " the bed. Nothing in the bed? Press " + (Tour.on ? "Next" : "Done") + ".", 6000);
+        if (picked && Geo.OBJ[picked]) { armObject(picked); toStepsEnd(); toast(picked === "path" ? "Your turn. " + tap + " points along the bed for the path, then Finish." : "Your turn. " + tap + " the bed where the " + Geo.OBJ[picked].label.toLowerCase().replace(" / shrub row", "") + " goes.", 5000); }
+        else toast("Your turn. " + tap + " an object, then " + tapl + " the bed. Nothing in the bed? Go on to Arrange.", 6000);
       }
     });
   }
-  function openStep(k) { openSteps.add(k); renderSteps(); }
+  // Keeps the keyboard somewhere useful after "Next": on the tab of the part of the Bed stage that is open now.
+  function focusStep(k) {
+    if (Tour.on) return;
+    const n = openKey() || k, t = n && document.querySelector('#bedTabs [data-step="' + n + '"]');
+    if (t && stage === "bed" && !document.getElementById("modalOverlay")) t.focus({ preventScroll: true });
+  }
+  document.querySelectorAll("#bedTabs .bedtab").forEach(b => b.addEventListener("click", () => { showStep(b.dataset.step); seeOpenStep(); }));
   Object.keys(STEPS_UI).forEach(k => {
     const card = $(STEPS_UI[k]);
-    card.querySelector(".stepdone").onclick = () => completeStep(k, true);
-    const toggle = () => {
-      const done = !!(S.done && S.done[k]), isOpen = card.classList.contains("open");
-      if (isOpen) {
-        if (!done) return;   // a step not done yet closes with its Done button
-        if (k === "bed" && !settleBed()) return; openSteps.delete(k); if (k === "sun") endSunStep();
-      } else {
-        // opening a step closes the open one: a finished step as if you'd pressed its Done, an unfinished one just folds
-        const cur = curStep(), others = [...openSteps].concat(!openSteps.size && cur && cur !== k ? [cur] : []);
-        for (const o of others) {
-          if (o === k || !STEPS_UI[o]) continue;
-          if (S.done && S.done[o]) { if (!completeStep(o)) return; }
-          else { if (o === "bed" && !settleBed()) return; if (o === "objects") settleObjects2(); if (o === "sun") endSunStep(); openSteps.delete(o); }
-        }
-        openSteps.add(k); if (k === "sun" && !Tour.on) startSunStep();
-      }
-      renderSteps();
+    card.querySelector(".stepdone").onclick = () => {
+      // the light can't be skipped past with nothing chosen: the line under the three choices says why
+      if (k === "sun" && !S.sunBase && !Object.keys(S.sun.cells).length) { needBase(); $("#sunNeed").textContent = "Pick one so plants go in the right light."; return; }
+      if (completeStep(k, true)) focusStep(k);
     };
-    card.querySelector(".steptog").onclick = e => { e.stopPropagation(); toggle(); };
-    // a folded step opens from a click anywhere on its box; an open one only folds from its title
-    card.addEventListener("click", e => { if (e.target.closest(".stepfoot, .steptog")) return; if (!card.classList.contains("open") || e.target.closest(".stephead")) toggle(); });
   });
   // the example garden: a finished plan to look around, with every step already done
   function loadExample() {
     const go = () => {
       exampleUsed = true; window.Stats && Stats.use("example");
       if (Tour.on) Tour.end("quiet");
-      S = exampleState(); init(true, true); heightPolish(); refresh();
-      toast("Here's an example garden. Click Edit on any step to change it, or Start over for an empty bed.", 4500);
+      const had = S.placements.length || S.objects.length;
+      growSoon(); swapGarden(() => { S = exampleState(); init(true); });
+      goStage("arrange");
+      toast("Here's an example garden, the " + S.name + ". Click any plant to see what it is. The four stages at the top change the plants, the bed and the guide." + (had ? " Undo brings your own plan back." : ""), 7000);
     };
-    if (S.placements.length || S.objects.length) askChoice("Load the example garden?", ["The example replaces your current plan, including the bed, plants and choices.", "If you want to keep this plan, press Cancel and use Save plan first."], [["Load the example", go]]);
+    if (S.placements.length || S.objects.length) askChoice("Load the example garden?", ["The example replaces your current plan, including the bed, plants and choices.", "If you want to keep this plan, press Cancel and use Save plan first. (Undo also brings it back, until you close the page.)"], [["Load the example", go]]);
     else go();
   }
   $("#btnExample").addEventListener("click", loadExample);
-  $("#gName").addEventListener("keydown", e => { if (e.key === "Enter" && !document.body.classList.contains("touring")) { e.preventDefault(); e.target.blur(); completeStep("name", true); } });
-  const tourNext = () => { const n = Tour.on && !paint && document.querySelector("#tourCoach .tc-next"); if (n) n.click(); return !!n; };   // in the tour's first part these buttons are its Next
+  $("#gName").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
+  const tourNext = () => false;   // (the tour no longer takes over these buttons)
   $("#btnPaintSun").addEventListener("click", () => { if (tourNext() || needBase()) return; if (needSunAsk()) { sunLesson({ fromStep: !(S.done && S.done.sun) }); return; } if (!paint) togglePaint(); if (paint && !(S.done && S.done.sun)) paint.fromStep = true; toStepsEnd(); });
   $("#btnObjHow").addEventListener("click", () => objLesson());
   $("#btnSunHow").addEventListener("click", () => { if (!tourNext() && !needBase()) sunLesson({ fromStep: !(S.done && S.done.sun) }); });
@@ -1115,11 +1545,26 @@
     { key: "daisy", label: "Daisy-family plants", why: "If someone has ragweed allergies", icon: '<span class="ic ic-df">✿</span>', more: th => th.append("Daisy-family plants (marked ✿) are related to ragweed. Most are pollinated by insects, so they shed far less pollen than ragweed, but people with ragweed allergies can still react, often to handling them. If allergies are a concern, leave them out or check with a doctor.") }
   ];
   const whyOpen = new Set();
+  // the three lights as little pictures: open sky, sun through leaves, under the trees
+  const SUN_HRS = { full: "6 or more hours", part: "3 to 6 hours", shade: "under 3 hours" };
+  const SUN_PIC = (() => {
+    const sun = (x, y, r) => '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + Theme.sun.full + '"/>' + [0, 45, 90, 135, 180, 225, 270, 315].map(d => { const t = d * Math.PI / 180, c = Math.cos(t), s = Math.sin(t); return '<path d="M' + (x + c * (r + 3)).toFixed(1) + ' ' + (y + s * (r + 3)).toFixed(1) + 'L' + (x + c * (r + 7)).toFixed(1) + ' ' + (y + s * (r + 7)).toFixed(1) + '" stroke="' + Theme.sun.full + '" stroke-width="2.4" stroke-linecap="round"/>'; }).join("");
+    const leaf = (pts, fill) => pts.map(q => '<circle cx="' + q[0] + '" cy="' + q[1] + '" r="' + q[2] + '" fill="' + fill + '"/>').join("");
+    const wrap = (bg, body) => '<svg class="sunpic" viewBox="0 0 96 48" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="96" height="48" fill="' + bg + '"/>' + body + '</svg>';
+    return {
+      full: wrap("#FBF0C4", sun(48, 24, 9)),
+      part: wrap("#F1ECCB", sun(34, 24, 8) + leaf([[62, 14, 11], [76, 24, 12], [60, 32, 10], [86, 12, 9], [88, 36, 10]], "#5E8F4E")),
+      shade: wrap("#DDE4D2", leaf([[14, 12, 13], [34, 8, 12], [56, 14, 14], [80, 10, 13], [22, 32, 12], [46, 36, 13], [70, 34, 12], [90, 30, 11]], "#3F6E44") + leaf([[30, 22, 6], [64, 24, 6]], "#2F5D3A"))
+    };
+  })();
   function renderChips() {
     const pr = S.prefs;
+    // the buttons below are drawn again each time: remember which one has the keyboard, to give it back afterwards
+    const fBox = ["#pSunBase", "#pOrigin", "#pKind", "#pAvoid"].map(s => $(s)).find(b => b && b.contains(document.activeElement));
+    const fIdx = fBox ? [...fBox.querySelectorAll("button")].indexOf(document.activeElement) : -1;
     const toggleIn = (key, k) => {   // multi-choice lists: at least one has to stay on
       const on = pr[key].includes(k);
-      if (on && pr[key].length === 1) { toast("Keep at least one choice here."); return; }
+      if (on && pr[key].length === 1) { const a = document.activeElement; nudge("Keep at least one choice here.", a && a.tagName === "BUTTON" && a.closest("#prefCard") ? a : lastPt || undefined, null); return; }
       pr[key] = on ? pr[key].filter(x => x !== k) : pr[key].concat(k); prefChanged();
     };
     const n = PL.filter(matchesPrefs).length;
@@ -1128,7 +1573,7 @@
     const sunBox = $("#pSunBase"); sunBox.innerHTML = "";
     ["full", "part", "shade"].forEach(k => {
       const on = sunActive() && sunBase() === k, b = document.createElement("button"); b.type = "button"; b.className = "sunopt" + (on ? " on" : ""); b.setAttribute("aria-pressed", on);
-      b.innerHTML = `<i style="background:${window.Plan.ZONE[k]}"></i><b>${window.Plan.ZONE_LAB[k]}</b><span>${window.Plan.ZONE_HRS[k]}</span>`;
+      b.innerHTML = SUN_PIC[k] + `<b>${window.Plan.ZONE_LAB[k]}</b><span>${SUN_HRS[k]}</span>`;
       b.onclick = () => setSunBase(k); sunBox.appendChild(b);
     });
     // include: natives / garden favorites
@@ -1140,7 +1585,7 @@
     // include: kinds of plants
     const kBox = $("#pKind"); kBox.innerHTML = "";
     KINDS.filter(k => k[0] !== "all").forEach(([k, l]) => {
-      const on = pr.kinds.includes(k), b = document.createElement("button"); b.type = "button"; b.className = "kchip" + (on ? " on" : "");
+      const on = pr.kinds.includes(k), b = document.createElement("button"); b.type = "button"; b.className = "kchip" + (on ? " on" : ""); b.setAttribute("aria-pressed", on);
       b.innerHTML = `<span class="kck">${on ? "✓" : ""}</span>${esc(l)}`; b.onclick = () => toggleIn("kinds", k); kBox.appendChild(b);
     });
     // plants to watch out for: each row says plainly "Include" or "Leave out", with a one-line reason and the full story behind "Why?"
@@ -1164,6 +1609,7 @@
       aBox.appendChild(row);
     });
     renderSteps();
+    if (fBox && fIdx >= 0) { const b = fBox.querySelectorAll("button")[fIdx]; if (b) b.focus({ preventScroll: true }); }
   }
   // ---------- dragging a plant in from the Plants list ----------
   // Press and drag a plant (on a phone, press and hold first): the pointer becomes the plant's circle, drawn at
@@ -1178,7 +1624,7 @@
       if (d.on || libDrag !== d) return;
       d.on = true;
       const g = document.createElement("div"); g.className = "libghost"; g.textContent = p.code;
-      g.style.background = p.hex; g.style.color = p.txt || "#2E3A2C"; document.body.appendChild(g); d.g = g;
+      g.style.background = p.hex; g.style.color = p.txt || Theme.ink; document.body.appendChild(g); d.g = g;
       document.body.classList.add("libdragging");
       if (window.Plan.zonesForSun) window.Plan.zonesForSun(p.sun);
       place();
@@ -1271,30 +1717,68 @@
   // Two tabs (everything that fits, or just what's in the bed), search, filters and a sort. Each plant shows
   // "+ Add", or a - count + stepper once it's in the bed. Every matching plant is listed; the column scrolls.
   let showKey = false, libSig = null;
+  // The list is drawn again after every change. If the keyboard was on a plant's button (+ Add, − or +, Details),
+  // it goes back to that plant afterwards: + Add becomes that plant's +, and the last − becomes its + Add.
   function renderLibrary() {
-    const c = counts(), f = S.filter, tab = f.tab === "bed" ? "bed" : "all";
+    const a = document.activeElement, row = a && a.closest ? a.closest("#lib .pcard") : null;
+    const id = row && row.dataset.id, was = !row ? "" : a.tagName === "A" ? "a" : a.classList.contains("q-") ? "q-" : "add";
+    drawLibrary();
+    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
+    const now = [...document.querySelectorAll("#lib .pcard")].find(r => r.dataset.id === id); if (!now) return;
+    const t = was === "a" ? now.querySelector("a") : (was === "q-" && now.querySelector('[class~="q-"]')) || now.querySelector('[class~="q+"]') || now.querySelector(".pc-add");
+    if (t) t.focus({ preventScroll: true });
+  }
+  function drawLibrary() {
+    const c = counts(), f = S.filter, tab = f.tab === "bed" ? "bed" : f.tab === "picks" ? "picks" : "all", myPicks = PL.filter(p => isPick(p.id));
     const nMatch = PL.filter(matchesPrefs).length, inBed = PL.filter(p => c[p.id] > 0), outside = inBed.filter(p => !matchesPrefs(p)).length;
-    $("#libLede").innerHTML = `Click a plant to add it to your bed, and use − and + to change how many. <button type="button" class="whybtn" id="keyBtn">${showKey ? "Hide the icon key" : "What do the icons mean?"}</button>` +
+    $("#libLede").innerHTML = `${TOUCH ? "Tap" : "Click"} a plant to add it to your bed, and use − and + to change how many. <button type="button" class="whybtn" id="keyBtn">${showKey ? "Hide the icon key" : "What do the icons mean?"}</button>` +
       (outside ? `<span class="liboff"><span class="ic ic-off" data-k="off" data-tip="Outside your garden choices">–</span> ${outside} plant${outside > 1 ? "s" : ""} in your bed ${outside > 1 ? "don't" : "doesn't"} fit your garden choices.</span>` : "");
     $("#keyBtn").onclick = () => { showKey = !showKey; renderLibrary(); };
     const key = $("#libKey"); key.hidden = !showKey; key.innerHTML = showKey ? KEY() : "";
     // tabs
     const tabs = $("#libTabs"); tabs.innerHTML = "";
-    [["all", "All that fit", nMatch], ["bed", "In your bed", inBed.length]].forEach(([v, t, n]) => {
-      const b = document.createElement("button"); b.type = "button"; b.className = "libtab" + (tab === v ? " on" : ""); b.innerHTML = `${t} <span>${n}</span>`;
+    [["picks", "My picks", myPicks.length], ["all", "All that fit", nMatch], ["bed", "On the bed", inBed.length]].forEach(([v, t, n]) => {
+      const b = document.createElement("button"); b.type = "button"; b.className = "libtab libtab-" + v + (tab === v ? " on" : ""); b.setAttribute("aria-pressed", tab === v ? "true" : "false"); b.innerHTML = `${t} <span>${n}</span>`;
       b.onclick = () => { S.filter.tab = v; renderLibrary(); save(); }; tabs.appendChild(b);
     });
     // which plants, in what order
-    let list = tab === "bed" ? inBed.filter(p => passes(p)) : PL.filter(passes);
+    let list = tab === "bed" ? inBed.filter(p => passes(p)) : tab === "picks" ? myPicks.filter(p => passes(p, true)) : PL.filter(p => passes(p));   // (not filter(passes): filter's second argument would be read as "ignore the garden choices")
     const sorters = { name: (a, b) => a.name.localeCompare(b.name), height: (a, b) => Geo.hMean(a) - Geo.hMean(b) || a.name.localeCompare(b.name), bloom: (a, b) => (a.bloom ? a.bloom[0] : 99) - (b.bloom ? b.bloom[0] : 99) || a.name.localeCompare(b.name) };
     list.sort(sorters[f.sort] || sorters.name);
     $("#libN").textContent = list.length + (list.length === 1 ? " plant" : " plants");
-    $("#fReset").disabled = !(f.q || f.height || f.sun || f.color || (f.group && f.group !== "none"));
+    $("#fReset").disabled = !(f.q || f.height || f.sun || f.color || f.all || (f.group && f.group !== "none"));
     renderColorDots();
     const box = $("#lib"); box.style.minHeight = box.offsetHeight + "px"; box.innerHTML = "";
     requestAnimationFrame(() => { box.style.minHeight = ""; });
+    if (tab === "picks") {   // the way to the photos, and a word about how picks are used
+      const row = document.createElement("div"); row.className = "pickrow";
+      row.innerHTML = myPicks.length ? '<span>Suggest a planting uses these first.</span>' : '<span><b>No picks yet.</b> ' + (TOUCH ? "Tap" : "Click") + ' the heart on any plant you like, here or in the photos. Suggest a planting then builds the bed around them.</span>';
+      const b = document.createElement("button"); b.type = "button"; b.className = "btn small" + (myPicks.length ? "" : " primary"); b.id = "pickOpen"; b.textContent = myPicks.length ? "Pick more from photos" : "Pick from photos"; b.onclick = () => openPicker(); row.appendChild(b);
+      box.appendChild(row);
+      if (!myPicks.length) return;
+    }
     if (!list.length) {
-      box.innerHTML = `<div class="empty">${tab === "bed" && !inBed.length ? "Nothing in your bed yet. Switch to <b>All that fit</b> and add some plants." : "No plants match. Try Reset filters."}</div>`;
+      if (tab === "bed" && !inBed.length) { box.innerHTML = '<div class="empty">Nothing on the bed yet. Switch to <b>All that fit</b> and add some plants, or press <b>Suggest a planting</b>.</div>'; return; }
+      // Nothing to show. Say why, and offer the way out: plants that match the search but are left out by a
+      // step choice are named with the choice that hides them; otherwise it is the search or the filters.
+      const hidden = tab !== "all" ? [] : PL.filter(p => passes(p, true)), d = document.createElement("div"); d.className = "empty why"; d.setAttribute("role", "status");
+      const btn = (label, fn, cls) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn small" + (cls ? " " + cls : ""); b.textContent = label; b.onclick = fn; d.appendChild(b); };
+      const filtered = f.height || f.sun || f.color;
+      if (hidden.length) {
+        const steps = [];
+        d.innerHTML = `<p><b>${hidden.length === 1 ? esc(hidden[0].name) + " matches, but is" : hidden.length + " plants match, but are"} left out by your garden choices.</b></p><ul>` +
+          hidden.slice(0, 4).map(p => { const w = whyLeftOut(p); w.forEach(x => { if (!steps.includes(x.step)) steps.push(x.step); }); return `<li><b>${esc(p.name)}</b>: ${esc(w.map(x => x.why).join("; "))} (${esc([...new Set(w.map(x => STEP_NAME[x.step]))].join(", "))})</li>`; }).join("") +
+          (hidden.length > 4 ? `<li>and ${hidden.length - 4} more</li>` : "") + "</ul>";
+        btn(hidden.length === 1 ? "Show it anyway" : "Show them anyway", () => { S.filter.all = true; renderLibrary(); save(); }, "primary");
+        steps.slice(0, 2).forEach(s => btn("Change " + STEP_NAME[s], () => showStep(s)));
+      } else if (f.q && !filtered) {
+        d.innerHTML = `<p><b>No plant on the site matches “${esc(f.q)}”.</b> Check the spelling, or try part of the name or a flower color.</p>`;
+        btn("Clear the search", () => $("#fReset").click(), "primary");
+      } else {
+        d.innerHTML = `<p><b>No plants match${f.q ? " “" + esc(f.q) + "” with" : ""} the ${[f.sun && "light", f.height && "height", f.color && "color"].filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1") || "search"} filter${[f.sun, f.height, f.color].filter(Boolean).length > 1 ? "s" : ""}${tab === "bed" ? " among the plants in your bed" : ""}.</b></p>`;
+        btn("Reset filters", () => $("#fReset").click(), "primary");
+      }
+      box.appendChild(d);
       return;
     }
     // folding groups by bloom season (or one plain list); a search or a color opens every group with a match
@@ -1358,7 +1842,7 @@
       ["shrub", "Prune, don't cut down", "shrubs", p => p.shrub]] },
   };
   const inCut = (p, g) => !!(window.CARE_DATA && window.CARE_DATA.CUT[g] && window.CARE_DATA.CUT[g].includes(p.id));
-  const COLORS = [["white", "White", "#F6F3EA"], ["yellow", "Yellow", "#F2C94C"], ["orange", "Orange", "#E8833A"], ["red", "Red", "#C8343A"], ["pink", "Pink", "#E58BB5"], ["purple", "Purple", "#8E5BB5"], ["blue", "Blue", "#5B7FD1"], ["green", "Green: no flowers, or green flowers", "#6E9B5A"]];
+  const COLORS = [["white", "White"], ["yellow", "Yellow"], ["orange", "Orange"], ["red", "Red"], ["pink", "Pink"], ["purple", "Purple"], ["blue", "Blue"], ["green", "Green: no flowers, or green flowers"]].map(c => [c[0], c[1], Theme.flower[c[0]]]);   // dot colours: theme.js
   function renderColorDots() {
     const box = $("#fColor"); if (!box) return; box.innerHTML = "";
     COLORS.forEach(([v, t, hex]) => {
@@ -1372,10 +1856,11 @@
     {
       const n = c[p.id] || 0, on = n > 0, d = document.createElement("div");
       d.className = "pcard" + (on ? " on" : ""); d.dataset.id = p.id;
-      d.innerHTML = `<img src="${imgSrc(p.id)}" alt=""><div class="pc-main"><div class="nm">${esc(p.name)}${icons(p, !matchesPrefs(p))}</div><div class="meta">${Ch.heightText(p)} · ${esc(Ch.bloomText(p))}${p.annual ? " · annual" : p.shrub ? " · shrub" : ""}</div></div>` +
-        (on ? `<div class="pc-qty"><button type="button" class="q-" title="One fewer">−</button><b title="${n} in the bed">${n}</b><button type="button" class="q+" title="One more">+</button></div>` : `<button type="button" class="pc-add" title="Add ${esc(p.name)} to the bed">+ Add</button>`);
-      d.onclick = e => { if (e.target.closest(".pc-qty")) return; if (eatLibClick && Date.now() - eatLibClick < 400) return; if (!on) togglePlant(p.id); };
-      d.addEventListener("pointerdown", e => libDragDown(e, p)); d.addEventListener("dragstart", e => e.preventDefault());   // no browser image-drag
+      d.innerHTML = `<img src="${imgSrc(p.id)}" alt="" width="72" height="72" loading="lazy" decoding="async">${heartBtn(p, "pc-heart")}<div class="pc-main"><div class="nm">${esc(p.name)}${icons(p, !matchesPrefs(p))}</div><div class="meta">${esc(tallWords(p))} tall · ${esc(bloomWords(p))}${p.annual ? " · annual" : p.shrub ? " · shrub" : ""}</div>${(window.PLANT_PAGES || []).includes(p.id) ? `<a class="pc-info" href="plant.html?id=${encodeURIComponent(p.id)}" aria-label="Details about ${esc(p.name)}" title="Open ${esc(p.name)}'s own page: photo, care, companions, where to buy">Details</a>` : ""}</div>` +
+        (on ? `<div class="pc-qty" role="group" aria-label="${esc(p.name)}: ${n} in the bed"><button type="button" class="q-" title="One fewer" aria-label="One fewer ${esc(p.name)}">−</button><b title="${n} in the bed">${n}</b><button type="button" class="q+" title="One more" aria-label="One more ${esc(p.name)}">+</button></div>` : `<button type="button" class="pc-add" title="Add ${esc(p.name)} to the bed" aria-label="Add ${esc(p.name)} to the bed">+ Add</button>`);
+      d.querySelector(".pc-heart").onclick = e => { e.stopPropagation(); togglePick(p.id); };
+      d.onclick = e => { if (e.target.closest(".pc-qty, .pc-info, .pc-heart")) return; if (eatLibClick && Date.now() - eatLibClick < 400) return; if (!on) togglePlant(p.id); };
+      d.addEventListener("pointerdown", e => { if (!e.target.closest(".pc-info")) libDragDown(e, p); }); d.addEventListener("dragstart", e => e.preventDefault());   // no browser image-drag
       if (on) { d.querySelector(".q-").onclick = e => { e.stopPropagation(); setQty(p.id, -1); }; d.querySelector(".q\\+").onclick = e => { e.stopPropagation(); setQty(p.id, 1); }; }
       d.title = on ? `${n} in the bed. Use − and + to change how many.` : `Click to add ${p.name}`;
       // pointing at a plant shades the parts of the bed whose light doesn't suit it
@@ -1401,7 +1886,7 @@
   }
   function renderBloom() {
     const c = counts();
-    $("#monthsHead").innerHTML = Ch.MONTHS.map(m => `<div>${m}</div>`).join("");
+    $("#monthsHead").innerHTML = Ch.MONTHS.map(m => `<div data-s="${m[0]}">${m}</div>`).join("");
     renderGardenCare();
     let list = PL.slice();
     if (S.bloomFilter === "sel") list = list.filter(p => c[p.id] > 0);
@@ -1421,10 +1906,10 @@
         if (p.bloom) { const a = Ch.pct(p.bloom[0]), b = Ch.pct(p.bloom[1]); bar = `<div class="bar" style="left:${a}%;width:${b - a}%;background:${p.hex}" title="${esc(Ch.bloomText(p))}: ${esc(p.color)}"></div>`; }
         else bar = `<div class="bar leaf" style="left:2%;width:96%" title="Foliage plant, green all season"></div>`;
         bar += carePills(p);
-        r.innerHTML = `<div class="lab"><img src="${imgSrc(p.id)}" alt=""><div class="nm">${esc(p.name)}${icons(p)}<small>${on ? "×" + qty + " · " : ""}${esc(Ch.bloomText(p))}</small>${bad ? `<em class="badl" title="It is planted where the light doesn't suit it. Move it on the bed plan, or use Move it under the plan.">${badQ > 1 ? badQ + " in" : "In"} the wrong light</em>` : ""}</div></div><div class="track">${bar}</div>`;
+        r.innerHTML = `<div class="lab"><img src="${imgSrc(p.id)}" alt="" width="44" height="44" loading="lazy" decoding="async"><div class="nm">${esc(p.name)}${icons(p)}<small>${on ? "×" + qty + " · " : ""}${esc(Ch.bloomText(p))}</small>${bad ? `<em class="badl" title="It is planted where the light doesn't suit it. Move it on the bed plan, or use Move it under the plan.">${badQ > 1 ? badQ + " in" : "In"} the wrong light</em>` : ""}</div></div><div class="track">${bar}</div>`;
         r.onclick = e => { if (e.target.closest(".addbtn")) return; if (eatRowClick && Date.now() - eatRowClick < 400) return; if (on) pickFromChart(p.id, e.ctrlKey || e.metaKey); };
         if (zone) { r.dataset.zone = zone; if (on && qty > 0) { r.classList.add("canmove"); r.title = "Drag into another sun section to move it there on the bed plan"; r.addEventListener("pointerdown", e => rowDragDown(e, r, p, zone)); } }
-        if (!on) { const ab = document.createElement("button"); ab.type = "button"; ab.className = "addbtn"; ab.textContent = "+ Add"; ab.onclick = () => togglePlant(p.id); r.querySelector(".nm").appendChild(ab); }
+        if (!on) { const ab = document.createElement("button"); ab.type = "button"; ab.className = "addbtn"; ab.textContent = "+ Add"; ab.setAttribute("aria-label", "Add " + p.name + " to the bed"); ab.onclick = () => togglePlant(p.id); r.querySelector(".nm").appendChild(ab); }
         r.onmouseenter = () => setHover(p.id); r.onmouseleave = () => setHover(null);
         return r;
       };
@@ -1451,7 +1936,7 @@
     }
     // coverage of chosen plants
     const cov = Ch.bloomCounts(selected()), mx = Math.max(1, ...cov);
-    $("#cover").innerHTML = cov.map(n => `<div class="covcell" style="background:${n === 0 ? "#D9A09A" : Ch.shade("#6E9A5B", 1.25 - 0.55 * (n / mx))}">${n}</div>`).join("");
+    $("#cover").innerHTML = cov.map(n => `<div class="covcell" style="background:${n === 0 ? Theme.chart.none : Ch.shade(Theme.chart.leaf, 0.8 - 0.3 * (n / mx))}${n === 0 ? ";color:var(--ink)" : ""}">${n}</div>`).join("");
     const gaps = Ch.MONTHS.filter((m, i) => cov[i] === 0 && i < 7);
     $("#coverNote").textContent = !selected().length ? "" : gaps.length ? `Gap: nothing chosen is in bloom in ${gaps.join(", ")}. Look for plants with a bar there, or lean on the foliage plants.` : "Something is in bloom in every month from April to October.";
   }
@@ -1485,7 +1970,7 @@
   function renderGardenCare() {
     // the care timing is drawn on each plant's own row; this is just the key
     const box = $("#gardenCare"); if (!box) return;
-    box.innerHTML = `<div class="gc-key"><b>Care on each plant (hover or tap a bar):</b> <span class="cpill k-prep"><i>${SPROUT}</i></span> prep <span class="cpill k-cut"><i>✂</i></span> cut back <span class="cpill k-trim"><i>✂</i></span> optional trim for more flowers <span class="cpill k-divide"><i>↔</i></span> divide <span class="cpill k-lift"><i>↑</i></span> dig up / bring in <span class="cpill k-replant"><i>↓</i></span> replant <span class="cpill k-mulch"><i>≋</i></span> winter mulch</div>`;
+    box.innerHTML = `<div class="gc-key"><b>Care on each plant (${TOUCH ? "tap" : "hover or tap"} a bar):</b> <span class="cpill k-prep"><i>${SPROUT}</i></span> prep <span class="cpill k-cut"><i>✂</i></span> cut back <span class="cpill k-trim"><i>✂</i></span> optional trim for more flowers <span class="cpill k-divide"><i>↔</i></span> divide <span class="cpill k-lift"><i>↑</i></span> dig up / bring in <span class="cpill k-replant"><i>↓</i></span> replant <span class="cpill k-mulch"><i>≋</i></span> winter mulch</div>`;
   }
 
   // ---------- small to big chart ----------
@@ -1514,7 +1999,7 @@
         col.className = "ocol"; col.dataset.id = p.id; col.style.width = (colW(p) - 6) + "px";
         col.innerHTML = `<div class="oplot" style="height:${plotH}px"><div class="oh-top" style="top:${Math.max(0, plotH - H - 17)}px">${Ch.heightText(p)}</div>${Ch.silSVG(p, k)}</div>`
           + `<div class="dim" style="width:${w}px"><i></i><b>${p.spacing} in apart</b></div>`
-          + `<img src="${imgSrc(p.id)}" alt=""><div class="on">${esc(p.name)}${icons(p)}</div>`;
+          + `<img src="${imgSrc(p.id)}" alt="" width="84" height="63" loading="lazy" decoding="async"><div class="on">${esc(p.name)}${icons(p)}</div>`;
         col.onclick = e => pickFromChart(p.id, e.ctrlKey || e.metaKey);
         col.onmouseenter = () => setHover(p.id); col.onmouseleave = () => setHover(null);
         cols.appendChild(col);
@@ -1527,6 +2012,9 @@
   }
   let orderResizeT = null;
   window.addEventListener("resize", () => { clearTimeout(orderResizeT); orderResizeT = setTimeout(() => { if (typeof renderOrder === "function" && $("#ochart")) renderOrder(); }, 200); });
+  // The chart fits as many plants in a row as its width allows. Drawn while its stage is hidden it has no width,
+  // so it is drawn again whenever its width really changes (for example on coming back to Arrange).
+  if (window.ResizeObserver) { let ow = -1; new ResizeObserver(es => { const w = Math.round(es[0].contentRect.width); if (w === ow) return; ow = w; if (w > 0 && typeof renderOrder === "function") renderOrder(); }).observe($("#ochart")); }
 
   // ---------- shopping list ----------
   function renderShop() {
@@ -1534,8 +2022,8 @@
     const t = $("#shop");
     if (!sel.length) { t.innerHTML = '<tbody><tr><td class="empty">No plants chosen yet.</td></tr></tbody>'; return; }
     t.innerHTML = `<thead><tr><th>Plant</th><th>How many</th><th>Spacing</th><th>Height</th><th>Blooms</th></tr></thead><tbody>` +
-      sel.map(p => `<tr data-id="${p.id}"><td class="shp"><img src="${imgSrc(p.id)}" alt=""><span class="shn"><b>${esc(p.name)}</b>${icons(p)}<small class="lat">${esc(p.latin)}</small>${S.waiting && S.waiting[p.id] > 0 ? `<small class="wfit">${S.waiting[p.id]} won't fit in the bed yet</small>` : ""}</span></td>
-        <td><div class="stepper"><button type="button" data-d="-1">−</button><span>${c[p.id]}</span><button type="button" data-d="1">+</button></div>${p.clump ? `<small class="bulbn">spots, about ${c[p.id] * p.clump} bulbs</small>` : ""}</td>
+      sel.map(p => `<tr data-id="${p.id}"><td class="shp"><img src="${imgSrc(p.id)}" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="shn"><b>${esc(p.name)}</b>${icons(p)}<small class="lat">${esc(p.latin)}</small>${S.waiting && S.waiting[p.id] > 0 ? `<small class="wfit">${S.waiting[p.id]} won't fit in the bed yet</small>` : ""}</span></td>
+        <td><div class="stepper"><button type="button" data-d="-1" aria-label="One fewer ${esc(p.name)}">−</button><span>${c[p.id]}</span><button type="button" data-d="1" aria-label="One more ${esc(p.name)}">+</button></div>${p.clump ? `<small class="bulbn">spots, about ${c[p.id] * p.clump} bulbs</small>` : ""}</td>
         <td>${p.spacing} in</td><td>${Ch.heightText(p)}</td><td>${esc(Ch.bloomText(p))}</td></tr>`).join("") +
       `</tbody><tfoot><tr><td>Total</td><td>${S.placements.length + waitTotal()} plants</td><td colspan="3"></td></tr></tfoot>`;
     t.querySelectorAll("tr[data-id]").forEach(tr => {
@@ -1547,84 +2035,360 @@
   }
 
   // ---------- plan ----------
+  // ---------- round 3: season view, plants growing in, the empty-bed card, the finish ribbon ----------
+  // None of this is part of the garden: it is never saved, never undone and never reaches the PDF.
+  let season = null;                       // the month shown on the bed plan (4 to 10), or null for the everyday look
+  let growUntil = 0, lastPlN = null;       // plants just added "grow in" on the next drawing
+  let ribbonOn = null, seasonTimer = 0;
+  const SEASON_MONTHS = [4, 5, 6, 7, 8, 9, 10], MONTH_NAME = { 4: "April", 5: "May", 6: "June", 7: "July", 8: "August", 9: "September", 10: "October" };
+  const growSoon = () => { growUntil = performance.now() + 300; };
+  const placedKinds = () => { const ids = new Set(S.placements.map(p => p.id)); return PL.filter(p => ids.has(p.id)); };
+  function seasonText() {
+    if (season == null) return S.placements.length ? "Slide to see the bed month by month" : "";
+    const kinds = placedKinds(), n = kinds.filter(p => window.Plan.bloomsIn(p, season)).length;
+    return MONTH_NAME[season] + ": " + (kinds.length ? n + " of " + kinds.length + " kind" + (kinds.length === 1 ? "" : "s") + " in bloom" : "no plants yet");
+  }
+  function syncSeason() {
+    const box = $("#season"), r = $("#seasonRange"); if (!box || !r) return;
+    const i = season == null ? 0 : SEASON_MONTHS.indexOf(season) + 1, t = seasonText();
+    if (+r.value !== i) r.value = i;
+    r.setAttribute("aria-valuetext", season == null ? "All year" : t);
+    $("#seasonNote").textContent = t;
+    box.classList.toggle("on", season != null); box.classList.toggle("playing", !!seasonTimer);
+    // a dot over each month: filled when something on the bed is in bloom then, hollow when nothing is
+    const kindsNow = placedKinds(); box.classList.toggle("dots", kindsNow.length > 0);
+    box.querySelectorAll(".season-ticks span").forEach((s, k) => {
+      s.classList.toggle("on", k === i);
+      const b = k > 0 && kindsNow.length ? kindsNow.some(p => window.Plan.bloomsIn(p, SEASON_MONTHS[k - 1])) : null;
+      s.classList.toggle("has", b === true); s.classList.toggle("none", b === false);
+    });
+    const pb = $("#seasonPlay"), lab = seasonTimer ? "Stop" : "Play through the months"; pb.setAttribute("aria-label", lab); pb.title = lab;
+  }
+  function stopSeasonPlay() { clearTimeout(seasonTimer); seasonTimer = 0; }
+  // i: 0 = all year (the everyday look), 1 to 7 = April to October
+  function setSeason(i, playing) {
+    if (!playing) stopSeasonPlay();
+    season = i > 0 && i <= SEASON_MONTHS.length ? SEASON_MONTHS[i - 1] : null;
+    window.Plan.setSeason(season); syncSeason();
+  }
+  function playSeason() {
+    if (seasonTimer) { stopSeasonPlay(); syncSeason(); return; }
+    let i = season == null || season === 10 ? 1 : SEASON_MONTHS.indexOf(season) + 2;
+    const tick = () => {
+      if (i > SEASON_MONTHS.length) { seasonTimer = 0; setSeason(0); return; }     // after October, back to the everyday look
+      seasonTimer = setTimeout(tick, 1300); setSeason(i++, true);
+    };
+    tick();
+  }
+  (function () {
+    const ticks = $("#seasonTicks"); if (!ticks) return;
+    ticks.innerHTML = "<span>All<i> year</i></span>" + SEASON_MONTHS.map(m => "<span>" + MONTH_NAME[m].slice(0, 3) + "</span>").join("");
+    ticks.querySelectorAll("span").forEach((s, k) => s.addEventListener("click", () => setSeason(k)));
+    $("#seasonRange").addEventListener("input", e => setSeason(+e.target.value));
+    $("#seasonPlay").addEventListener("click", playSeason);
+    $("#ebSuggest").addEventListener("click", () => { $("#btnSuggest").focus({ preventScroll: true }); suggestClicked(); });
+    $("#ebOwn").addEventListener("click", () => { ebOff = true; syncEmptyBed(); const q = $("#q"); if (q && FLOAT()) q.focus({ preventScroll: true }); else { const lc = $("#libCard"); if (lc) lc.scrollIntoView({ behavior: SMOOTH(), block: "start" }); }
+      toast(FLOAT() ? "Pick a plant in the Plants list and press + Add, or drag it onto the bed." : "Here is the Plants list. Press + Add on any plant.", 4500); });
+  })();
+  // the friendly note on a bed with no plants: in the middle of an untouched bed, or a slim line under the plan
+  // when the bed already holds objects or painted light (so it never covers them) or is too low to hold the card
+  let ebOff = false;   // "I'll place them myself" puts the empty-bed note away until the bed has had plants again
+  function syncEmptyBed() {
+    const box = $("#emptyBed"); if (!box) return;
+    if (S.placements.length) ebOff = false;
+    { const t = box.querySelector("p"), np = (S.picks || []).length;
+      if (t) t.textContent = np ? "We'll use your " + np + " pick" + (np === 1 ? "" : "s") + " and fill the gaps with plants that suit the light." : (TOUCH ? "Tap" : "Click") + " any plant in the Plants list to add it, or let the planner fill the bed for you."; }
+    const show = !ebOff && !document.querySelector("#bedPanel.open, #objCard.open, #sunCard.open") && !S.placements.length && !paint && !armed && !objArmed && !pathDraw && !window.Plan.isDrawing() && !(window.Lesson && window.Lesson.on) && !document.body.classList.contains("touring");
+    box.hidden = !show; if (!show) return;
+    const h = $("#plan").getBoundingClientRect().height, w = $("#plan").getBoundingClientRect().width;
+    const soil = document.querySelector("#plan .soil"), sr = soil ? soil.getBoundingClientRect() : { width: w, height: h };
+    box.classList.toggle("small", S.objects.length > 0 || Object.keys(S.sun.cells).length > 0 || h < 290 || w < 420 || sr.width < 400 || sr.height < 215);
+  }
+  // the finish ribbon: the bed is full, and something is in bloom in every month from April to October
+  const RIBBON_HTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><circle cx="12" cy="6.5" r="3.7"/><circle cx="17.2" cy="10.3" r="3.7"/><circle cx="15.2" cy="16.4" r="3.7"/><circle cx="8.8" cy="16.4" r="3.7"/><circle cx="6.8" cy="10.3" r="3.7"/></g><circle class="rb-eye" cx="12" cy="12" r="2.7"/></svg><span><b>A full bed, with something in bloom every month</b> <span class="rb-sub">April to October</span></span>';
+  const NEAR_HTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="6.5" r="3.4"/><circle cx="17.2" cy="10.3" r="3.4"/><circle cx="15.2" cy="16.4" r="3.4"/><circle cx="8.8" cy="16.4" r="3.4"/><circle cx="6.8" cy="10.3" r="3.4"/></g></svg><span>A full bed. Nearly there: <b></b>.</span>';
+  function syncRibbon() {
+    const box = $("#ribbon"); if (!box || (window.Lesson && window.Lesson.on)) return;
+    const cov = Ch.bloomCounts(placedKinds()).slice(0, 7), gaps = SEASON_MONTHS.filter((m, i) => !cov[i]).map(m => MONTH_NAME[m]);
+    const full = S.placements.length > 0 && fullnessNow() >= 95;
+    // "on": the ribbon. "near ...": a quiet line naming the one or two months that still have no flowers.
+    const on = full && !gaps.length ? "on" : full && gaps.length <= 2 ? "near " + gaps.join(" or ") : "";
+    if (on === ribbonOn) return;
+    const first = ribbonOn === null; ribbonOn = on;
+    box.classList.remove("new"); box.classList.toggle("near", on.indexOf("near") === 0); box.hidden = !on;
+    if (on === "on") box.innerHTML = RIBBON_HTML;
+    else if (on) { box.innerHTML = NEAR_HTML; box.querySelector("b").textContent = "nothing is in bloom in " + on.slice(5) + " yet"; }
+    else box.innerHTML = "";
+    if (on === "on" && !first) { void box.offsetWidth; box.classList.add("new"); }      // the flourish plays once, when the bed first gets there
+  }
+  function syncExtras() { syncEmptyBed(); syncRibbon(); syncSeason(); }
   function planCtx() {
-    return { bed, placements: S.placements, byId, view: S.view, selIdx, selAll: selAll(), hoverId, armed, showGrid: S.showGrid !== false,
-      objects: S.objects, objSel, objArmed, pathDraw, paint, lightBad: paint ? [] : lightBadIdx(),
+    return { bed, placements: S.placements, byId, view: S.view, season, selIdx, selAll: selAll(), hoverId, armed, showGrid: S.showGrid !== false,
+      objects: S.objects, objSel, objArmed, pathDraw, paint, noObjTag: !objBusy, lightBad: [], warn: checksNow().warn, tipOf: plantTip, bedH: bedHandles(),
       sun: { show: !!paint || (sunActive() && S.showSun !== false), res: S.sun.res, cells: S.sun.cells, base: sunBase() } };
   }
   function renderPlan() {
     renderObjStep();
     if (selIdx < 0) extraSel = [];
     if (objSel >= S.objects.length) objSel = -1;
-    window.Plan.render(planCtx());
+    { const c = planCtx(), n = S.placements.length; c.grow = lastPlN !== null && (n > lastPlN || performance.now() < growUntil); lastPlN = n; window.Plan.render(c); }
+    syncExtras();
     markSel();
     const cv = S.placements.reduce((s, p) => s + Math.PI * Math.pow(byId[p.id].spacing / 24, 2), 0) / (bed.area || 1);
     const bb = bed.bb, kinds = Object.keys(counts()).length;
-    $("#stats").innerHTML = `<span><b>${bed.label}</b> · ${bb.w.toFixed(1).replace(/\.0$/, "")} × ${bb.h.toFixed(1).replace(/\.0$/, "")} ft</span><span><b>${Math.round(bed.area)}</b> sq ft</span><span><b>${S.placements.length}</b> plants, ${kinds} kinds</span>` + (S.objects.length ? `<span><b>${S.objects.length}</b> object${S.objects.length > 1 ? "s" : ""}</span>` : "") + `<span><span title="100% means every plant is at its recommended spacing, so the bed fills in once grown"${fullnessNow() > 100 ? ' class="overfull"' : ""}>Full when grown <b>${fullnessNow()}%</b></span>`;
-    const bad = window.Plan.lastBad || 0;
-    const msgs = [];
-    if (notice) msgs.push(notice);
-    { const fn = fullnessNow(); if (fn > 102) msgs.push(`The bed is ${fn}% full once grown: some plants are closer than their recommended spacing, so expect crowding, more mildew and earlier dividing. Remove a few plants, or use Re-arrange (in Plan it) to bring it back to about 100%.`); }
-    const n = document.querySelector("#plan .pl.bad") ? document.querySelectorAll("#plan .pl.bad").length : 0;
-    if (n) msgs.push(`${n} plant${n > 1 ? "s are" : " is"} drawn with a dashed red edge because ${n > 1 ? "they are" : "it is"} closer to another plant than the spacing allows, or sitting on an object. Drag ${n > 1 ? "them" : "it"} clear, or remove one.`);
-    const box = $("#notice"); box.style.display = msgs.length ? "block" : "none"; box.innerHTML = msgs.map(esc).join("<br>");
-    if (n) {
-      const ovIdx = [...document.querySelectorAll("#plan .pl.bad")].map(g => +g.dataset.idx);
-      box.insertAdjacentHTML("beforeend", ` <button class="btn small" id="ovFix" type="button">Fix it</button> <button class="btn small" id="ovSel" type="button">Select ${n > 1 ? "them" : "it"}</button>`);
-      $("#ovFix").onclick = openOverlapFix; $("#ovSel").onclick = () => selectIdx(ovIdx);
-    }
-    const outObjs = S.objects.filter(o => !Geo.pip(bed.poly, o.x, o.y));
-    if (outObjs.length) {
-      box.style.display = "block";
-      box.insertAdjacentHTML("beforeend", (box.innerHTML ? "<br>" : "") + `${outObjs.length === 1 ? "The " + esc(Geo.OBJ[outObjs[0].t].label.toLowerCase()) + " sits" : outObjs.length + " objects sit"} outside the bed, so ${outObjs.length === 1 ? "it's" : "they're"} hidden. <button class="btn small" id="outIn" type="button">Move ${outObjs.length === 1 ? "it" : "them"} back in</button> <button class="btn small" id="outRm" type="button">Remove ${outObjs.length === 1 ? "it" : "them"}</button>`);
-      $("#outIn").onclick = () => { const n = outObjs.filter(moveInside).length; const r = settleObjects(); refresh(); toast(n ? `Moved ${n === 1 ? "it" : n + " objects"} back into the bed.` + settleNote(r) : "There's no room inside the bed for it."); };
-      $("#outRm").onclick = () => { S.objects = S.objects.filter(o => !outObjs.includes(o)); objSel = -1; attachExtras(); refresh(); toast("Removed. Undo brings " + (outObjs.length === 1 ? "it" : "them") + " back."); };
-    }
-    const lb = paint ? [] : lightBadIdx();
-    if (lb.length) {
-      const kinds2 = {}; lb.forEach(i => { const id = S.placements[i].id; kinds2[id] = (kinds2[id] || 0) + 1; });
-      const nm = Object.keys(kinds2).map(id => byId[id].name + (kinds2[id] > 1 ? " ×" + kinds2[id] : "")).join(", ");
-      box.style.display = "block";
-      box.insertAdjacentHTML("beforeend", (box.innerHTML ? "<br>" : "") + `${lb.length} plant${lb.length > 1 ? "s sit" : " sits"} in light that doesn't suit ${lb.length > 1 ? "them" : "it"} (dotted gold edge): ${esc(nm)}. <button class="btn small" id="lbFix" type="button">Move ${lb.length > 1 ? "them" : "it"}</button> <button class="btn small" id="lbSel" type="button">Select ${lb.length > 1 ? "them" : "it"}</button>`);
-      $("#lbSel").onclick = () => selectIdx(lb);
-      $("#lbFix").onclick = () => {
-        let moved = 0, stuck = 0;
-        lb.map(i => S.placements[i]).forEach(pl => { if (pl.lock) { stuck++; return; } if (moveToLight(pl)) moved++; else stuck++; });
-        refresh(); toast(moved ? `Moved ${moved} plant${moved > 1 ? "s" : ""} into light that suits ${moved > 1 ? "them" : "it"}.` + (stuck ? ` ${stuck} couldn't find a spot (locked plants stay put).` : "") : "No open spot with the right light. Map more of the bed in that light, or make room.", 4500);
-      };
-    }
-    const wt = waitTotal();
-    if (wt) {
-      const ids = Object.keys(S.waiting).filter(k => S.waiting[k] > 0), names = ids.map(k => byId[k].name + (S.waiting[k] > 1 ? " ×" + S.waiting[k] : "")).join(", ");
-      box.style.display = "block";
-      box.insertAdjacentHTML("beforeend", (msgs.length ? "<br>" : "") + `<div class="askrow"><b>${wt} plant${wt > 1 ? "s don't" : " doesn't"} fit in the bed right now: ${esc(names)}.</b> They stay on your shopping list and will be placed if the bed gets bigger or you make room.` +
-        (S.waitAck ? ` <button class="btn small" id="nfYes" type="button">Remove them</button>` : `<div class="askbtns">Remove them from the plan? <button class="btn small" id="nfYes" type="button">Yes</button> <button class="btn small" id="nfNo" type="button">No, keep them</button></div>`) + "</div>");
-      $("#nfYes").onclick = () => { S.waiting = {}; S.waitAck = false; save(); refresh(); toast("Removed " + names + "."); };
-      if ($("#nfNo")) $("#nfNo").onclick = () => { S.waitAck = true; save(); refresh(); };
-    }
+    $("#plan").setAttribute("aria-label", `Bed plan: ${bed.label}, ${bb.w.toFixed(1).replace(/\.0$/, "")} by ${bb.h.toFixed(1).replace(/\.0$/, "")} feet, ${S.placements.length ? S.placements.length + " plant" + (S.placements.length === 1 ? "" : "s") + " of " + kinds + " kind" + (kinds === 1 ? "" : "s") : "no plants yet"}${S.objects.length ? ", " + S.objects.length + " object" + (S.objects.length === 1 ? "" : "s") : ""}, ${fullnessNow()} percent full once grown.`);
+    $("#stats").innerHTML = `<span><b>${bed.label}</b> · ${bb.w.toFixed(1).replace(/\.0$/, "")} × ${bb.h.toFixed(1).replace(/\.0$/, "")} ft</span><span><b>${Math.round(bed.area)}</b> sq ft</span><span><b>${S.placements.length}</b> plant${S.placements.length === 1 ? "" : "s"}, ${kinds} kind${kinds === 1 ? "" : "s"}</span>` + (S.objects.length ? `<span><b>${S.objects.length}</b> object${S.objects.length > 1 ? "s" : ""}</span>` : "") + `<span><span title="100% means every plant is at its recommended spacing, so the bed fills in once grown"${fullnessNow() > 100 ? ' class="overfull"' : ""}>Full when grown <b>${fullnessNow()}%</b></span>`;
+    renderChecks();
     renderSelCard();
     const a = $("#armed");
-    if (armed) { a.classList.add("on"); a.innerHTML = `Placing <b>${esc(byId[armed].name)}</b>: click the bed <button class="btn small" id="armOff" type="button">Stop</button>`; $("#armOff").onclick = () => { armed = null; refreshPlanOnly(); }; }
+    if (armed) { a.classList.add("on"); a.innerHTML = `<span>Placing <b>${esc(byId[armed].name)}</b>: ${TOUCH ? "tap" : "click"} the bed</span> <button class="btn small" id="armOff" type="button">Stop</button>`; $("#armOff").onclick = () => { armed = null; refreshPlanOnly(); }; }
     else if (pathDraw) {
       a.classList.add("on"); const n = pathDraw.pts.length;
-      a.innerHTML = `Drawing a <b>path</b>: click along the bed to lay it out${n >= 2 ? "" : " (at least 2 points)"}. <button class="btn small primary" id="pdDone" type="button"${n >= 2 ? "" : " disabled"}>Finish</button> <button class="btn small" id="pdUndo" type="button"${n ? "" : " disabled"}>Undo point</button> <button class="btn small" id="pdOff" type="button">Cancel</button>`;
+      a.innerHTML = `<span>Drawing a <b>path</b>: ${TOUCH ? "tap" : "click"} along the bed to lay it out${n >= 2 ? "" : " (at least 2 points)"}.</span> <button class="btn small primary" id="pdDone" type="button"${n >= 2 ? "" : " disabled"}>Finish</button> <button class="btn small" id="pdUndo" type="button"${n ? "" : " disabled"}>Undo point</button> <button class="btn small" id="pdOff" type="button">Cancel</button>`;
       $("#pdDone").onclick = finishPath; $("#pdUndo").onclick = () => { pathDraw.pts.pop(); renderPlan(); }; $("#pdOff").onclick = () => { pathDraw = null; renderPlan(); };
     }
-    else if (multiTap && selAll().length) { a.classList.add("on"); a.innerHTML = `Selecting <b>${selAll().length} plant${selAll().length > 1 ? "s" : ""}</b>: tap plants to add or drop them <button class="btn small primary" id="mtDone" type="button">Done</button>`; $("#mtDone").onclick = () => { multiTap = false; renderPlan(); }; }
-    else if (objArmed) { a.classList.add("on"); a.innerHTML = `Placing a <b>${esc(Geo.OBJ[objArmed].label.toLowerCase())}</b>: click the bed where it goes <button class="btn small" id="armOff" type="button">Stop</button>`; $("#armOff").onclick = () => { objArmed = null; pathDraw = null; refreshPlanOnly(); }; }
+    else if (multiTap && selAll().length) { a.classList.add("on"); a.innerHTML = `<span>Selecting <b>${selAll().length} plant${selAll().length > 1 ? "s" : ""}</b>: tap plants to add or drop them</span> <button class="btn small primary" id="mtDone" type="button">Done</button>`; $("#mtDone").onclick = () => { multiTap = false; renderPlan(); }; }
+    else if (objArmed) { a.classList.add("on"); a.innerHTML = `<span>Placing a <b>${esc(objWord(objArmed))}</b>: ${TOUCH ? "tap" : "click"} the bed where it goes</span> <button class="btn small" id="armOff" type="button">Stop</button>`; $("#armOff").onclick = () => { objArmed = null; pathDraw = null; refreshPlanOnly(); }; }
     else a.classList.remove("on");
     undoUI();
-    $("#mSun").classList.toggle("on", !!paint);
+    $("#mMore").classList.toggle("on", !!paint);
+    syncSuggestBtn();
     if (multiTap && !selAll().length) multiTap = false;
     $("#toolsHint").hidden = !!(armed || pathDraw || objArmed || (multiTap && selAll().length));
   }
   function refreshPlanOnly() { renderPlan(); }
+  // ---------- things to check ----------
+  // Each check: { key, keys (one per plant or object, what "Leave it" remembers), title, sub, more, photo | obj | leaf,
+  // idxs (plants to ring), ois (objects to ring), mark ("bad" | "wl": the edge on the plan), fixLabel, fix, altLabel, alt }.
+  // A key holds the plant's spot, so a warning that was left comes back once that plant has moved.
+  const ZWORD = { full: "full sun", part: "part shade", shade: "shade" }, ZRANK = { shade: 0, part: 1, full: 2 };
+  const lightNeed = pl => { const s = ["full", "part", "shade"].filter(z => pl.sun.includes(z)).map(z => ZWORD[z]); return s.length > 2 ? "any light" : s.join(" or "); };
+  const ftWords = inches => { const f = Math.max(0.5, Math.round(inches / 6) / 2), w = Math.floor(f), h = f - w ? "½" : ""; return (w || !h ? w : "") + h + " ft"; };
+  const posKey = p => p.id + "@" + p.x.toFixed(1) + "," + p.y.toFixed(1);
+  const objWord = t => Geo.OBJ[t].label.toLowerCase().replace("existing ", "");
+  const nWord = n => ["No", "One", "Two", "Three", "Four", "Five", "Six"][n] || String(n);
+  let pickNotes = [];                      // what Suggest left out of My picks, and why (until dismissed)
+  let chkOpen = false, chkFocus = null, chkHover = null, chk = { all: [], shown: [], hidden: 0, warn: new Map() };
+  const isLeft = keys => { const L = S.leave || {}; return keys.length > 0 && keys.every(k => L[k]); };
+  // "Leave it" lasts until that plant is moved (its mark is tied to the spot) or the bed's light changes (this fingerprint)
+  function lightMark() { let h = 7; const c = S.sun.cells, ks = Object.keys(c).sort(); for (const k of ks) { const t = k + c[k]; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; } return (S.sunBase || "-") + ":" + ks.length + ":" + h; }
+  function leaveFresh() {
+    if (paint || !S.leave || !Object.keys(S.leave).length) return;
+    const m = lightMark();
+    if (S.leaveLight === undefined) S.leaveLight = m;                      // a plan from before this was kept: start from the light it has now
+    else if (S.leaveLight !== m) { S.leave = {}; S.leaveLight = m; }       // the light changed: the notes that were left come back
+  }
+  function checksList() {
+    const out = [], P = S.placements, at = q => P.indexOf(q);
+    pickNotes.forEach((n, i) => out.push({ key: "N|" + i, keys: [], photo: n.id, idxs: [], title: n.title, sub: n.sub, fixLabel: "Got it", fix() { pickNotes.splice(pickNotes.indexOf(n), 1); renderPlan(); }, note: true }));
+    // a plant in light that doesn't suit it: one card for each kind of plant and the light it is sitting in
+    if (!paint) {
+      const groups = {};
+      lightBadIdx().forEach(i => { const p = P[i], z = zoneAt(p.x, p.y), g = p.id + "|" + z; (groups[g] = groups[g] || { id: p.id, z, pls: [] }).pls.push(p); });
+      Object.keys(groups).forEach(g => {
+        const G = groups[g], pl = byId[G.id], n = G.pls.length, it = n === 1 ? "it" : "them";
+        const darker = ZRANK[G.z] < Math.min(...pl.sun.map(z => ZRANK[z]));
+        const where = pl.sun.length === 1 && pl.sun[0] === "full" ? "sunny spot" : pl.sun.length === 1 && pl.sun[0] === "shade" ? "shady spot" : darker ? "sunnier spot" : "shadier spot";
+        out.push({ key: "L|" + g, keys: G.pls.map(p => "L|" + posKey(p)), photo: pl.id, idxs: G.pls.map(at), mark: "wl",
+          title: n === 1 ? pl.name + " needs " + lightNeed(pl) + "." : n + " " + pl.name + " plants need " + lightNeed(pl) + ".",
+          sub: (n === 1 ? "It's" : "They're") + " sitting in " + ZWORD[G.z] + ".",
+          more: darker ? "With too little sun a plant grows thin and flowers less." : "With too much sun the leaves can scorch and the plant needs far more water.",
+          fixLabel: "Move " + it + " to a " + where,
+          fix() {
+            let moved = 0, locked = 0, stuck = 0;
+            G.pls.forEach(q => { if (q.lock) locked++; else if (moveToLight(q)) moved++; else stuck++; });
+            if (moved) refresh();
+            toast(moved ? "Moved " + (moved === 1 ? pl.name : moved + " " + pl.name + " plants") + " to a " + where + "." + (stuck ? " " + stuck + " more found no spot." : "") + (locked ? " " + locked + " locked stayed put." : "") + " Undo takes it back."
+              : locked && !stuck ? (n === 1 ? "It's" : "They're") + " locked in place. Tap the plant, then More, to unlock it."
+              : "No " + where + " is free. Remove a plant or make the bed bigger.", 5000);
+          } });
+      });
+    }
+    // a plant the bed has no light for anywhere: nothing to move it to, so the card says so and offers to take it out
+    if (!paint && sunActive()) {
+      const zs = zonesPresent(), groups = {}, zl = ["full", "part", "shade"].filter(z => zs.has(z)).map(z => ZWORD[z]);
+      P.forEach(p => { const pl = byId[p.id]; if (p.c || !pl || pl.sun.some(z => zs.has(z))) return; (groups[p.id] = groups[p.id] || []).push(p); });
+      Object.keys(groups).forEach(id => {
+        const pls = groups[id], pl = byId[id], n = pls.length;
+        out.push({ key: "Z|" + id, keys: pls.map(p => "Z|" + posKey(p)), photo: id, idxs: pls.map(at), mark: "wl",
+          title: n === 1 ? pl.name + " needs " + lightNeed(pl) + "." : n + " " + pl.name + " plants need " + lightNeed(pl) + ".",
+          sub: "Your bed is " + (zl.length > 1 ? zl.slice(0, -1).join(", ") + " and " + zl[zl.length - 1] : zl[0]) + ", so there's no good spot for " + (n === 1 ? "it" : "them") + ".",
+          more: "If the bed gets more light than that, change it: go to Bed, then Sun and shade.",
+          fixLabel: n === 1 ? "Remove it" : "Remove them",
+          fix() {
+            const keep = S.placements.filter(q => !pls.includes(q) || q.lock), gone = S.placements.length - keep.length;
+            if (!gone) { toast((n === 1 ? "It's" : "They're") + " locked in place. Tap the plant, then More, to unlock it.", 5000); return; }
+            clearSel(); S.placements = keep; refresh(); toast("Removed " + (gone === 1 ? pl.name : gone + " " + pl.name + " plants") + ". Undo takes it back.");
+          } });
+      });
+    }
+    // plants closer together than they like: one card for each pair of kinds
+    {
+      const tooClose = (a2, b2) => { const A = byId[a2.id], B = byId[b2.id]; return Math.hypot(a2.x - b2.x, a2.y - b2.y) < (A.spacing + B.spacing) / 24 * (!!A.dormant !== !!B.dormant ? 0.2 : 0.72); };
+      const groups = {};
+      overlapPairs().forEach(([p1, p2]) => { const ids = [p1.id, p2.id].sort(), g = ids.join("|"); (groups[g] = groups[g] || { ids, pairs: [] }).pairs.push([p1, p2]); });
+      Object.keys(groups).forEach(g => {
+        const G = groups[g], A = byId[G.ids[0]], B = byId[G.ids[1]], same = A === B, all = [...new Set(G.pairs.flat())], np = G.pairs.length;
+        out.push({ key: "C|" + g, keys: G.pairs.map(([p1, p2]) => "C|" + [posKey(p1), posKey(p2)].sort().join("|")), photo: A.id, idxs: all.map(at), mark: "bad",
+          title: same ? nWord(all.length) + " " + A.name + " plants are too close together." : A.name + " and " + B.name + " are too close together" + (np > 1 ? " in " + np + " places." : "."),
+          sub: same ? "They need about " + ftWords(A.spacing) + " each." : A.name + " needs about " + ftWords(A.spacing) + ", " + B.name + " about " + ftWords(B.spacing) + ".",
+          more: "Plants set too close crowd each other as they grow.",
+          fixLabel: np > 1 ? "Move them apart" : "Move one apart",
+          altLabel: "Choose which", alt: !same ? () => openOverlapFix() : null,
+          fix() {
+            let moved = 0, stuck = 0, locked = 0;
+            S.placements = S.placements.filter(q => !q.c || all.includes(q));
+            G.pairs.forEach(([p1, p2]) => {
+              if (!S.placements.includes(p1) || !S.placements.includes(p2) || !tooClose(p1, p2)) return;
+              const free = [p2, p1].filter(q => !q.lock); if (!free.length) { locked++; return; }
+              if (free.some(q => movePlacement(q))) moved++; else stuck++;
+            });
+            if (moved) refresh();
+            toast(moved ? "Moved " + (moved === 1 ? "one plant" : moved + " plants") + " to an open spot." + (stuck ? " " + stuck + " more found no spot." : "") + " Undo takes it back."
+              : locked && !stuck ? "Both plants are locked in place. Tap one, then More, to unlock it."
+              : "No open spot is big enough. Remove a plant or make the bed bigger.", 5000);
+          } });
+      });
+    }
+    // a plant sitting on a stone, a path, a birdbath...
+    {
+      const groups = {};
+      objOverlaps().forEach(([p, o]) => { const g = p.id + "|" + o.t; (groups[g] = groups[g] || { id: p.id, t: o.t, pls: [], obs: [] }).pls.push(p); if (!groups[g].obs.includes(o)) groups[g].obs.push(o); });
+      Object.keys(groups).forEach(g => {
+        const G = groups[g], pl = byId[G.id], n = G.pls.length, it = n === 1 ? "it" : "them";
+        out.push({ key: "O|" + g, keys: G.pls.map(p => "O|" + posKey(p)), photo: pl.id, idxs: G.pls.map(at), ois: G.obs.map(o => S.objects.indexOf(o)), mark: "bad",
+          title: (n === 1 ? pl.name + " is" : n + " " + pl.name + " plants are") + " sitting on a " + objWord(G.t) + ".",
+          sub: ["shrub", "hedge", "tree"].includes(G.t) ? "There's no room for " + it + " there." : "Nothing can grow there.",
+          fixLabel: "Move " + it + " off",
+          fix() {
+            let moved = 0, stuck = 0, locked = 0;
+            S.placements = S.placements.filter(q => !q.c || G.pls.includes(q));
+            G.pls.forEach(q => { if (q.lock) locked++; else if (movePlacement(q)) moved++; else stuck++; });
+            if (moved) refresh();
+            toast(moved ? "Moved " + (moved === 1 ? pl.name : moved + " plants") + " to an open spot." + (stuck ? " " + stuck + " more found no spot." : "") + " Undo takes it back."
+              : locked && !stuck ? (n === 1 ? "It's" : "They're") + " locked in place. Tap the plant, then More, to unlock it."
+              : "No open spot is big enough. Remove a plant or make the bed bigger.", 5000);
+          } });
+      });
+    }
+    // objects that ended up outside the bed (it was made smaller or reshaped)
+    {
+      const outObjs = S.objects.filter(o => !Geo.pip(bed.poly, o.x, o.y)), n = outObjs.length, it = n === 1 ? "it" : "them";
+      if (n) out.push({ key: "X", keys: outObjs.map(o => "X|" + o.t + "@" + o.x.toFixed(1) + "," + o.y.toFixed(1)), obj: outObjs[0].t, idxs: [],
+        title: n === 1 ? "The " + objWord(outObjs[0].t) + " is outside the bed." : n + " objects are outside the bed.",
+        sub: (n === 1 ? "It's" : "They're") + " hidden until " + (n === 1 ? "it's" : "they're") + " back inside.",
+        fixLabel: "Move " + it + " back in",
+        fix() { const k = outObjs.filter(moveInside).length, r = settleObjects(); refresh(); toast(k ? "Moved " + (k === 1 ? "it" : k + " objects") + " back into the bed." + settleNote(r) : "There's no room inside the bed for " + it + ". Make the bed bigger, or remove " + it + ".", 4500); },
+        altLabel: "Remove " + it,
+        alt() { S.objects = S.objects.filter(o => !outObjs.includes(o)); objSel = -1; attachExtras(); refresh(); toast("Removed. Undo brings " + it + " back."); } });
+    }
+    // more plants than the bed has room for once they're grown
+    { const fn = fullnessNow();
+      if (fn > 102) out.push({ key: "F", keys: ["F|" + S.placements.length], leaf: true, idxs: [],
+        title: "The bed is a little too full.", sub: "It's " + fn + "% full once grown, so some plants are closer than they like.",
+        more: "Crowded plants get more mildew and need dividing sooner.",
+        fixLabel: "Take a few out",
+        fix() {
+          const before = S.placements.length, lockN = {}; S.placements.forEach(p => { if (p.lock && !p.c) lockN[p.id] = (lockN[p.id] || 0) + 1; });
+          trimToFull(null, lockN); const k = before - S.placements.length;
+          if (k) { clearSel(); refresh(); }
+          toast(k ? "Took out " + k + " plant" + (k === 1 ? "" : "s") + ". The bed is " + fullnessNow() + "% full now. Undo brings " + (k === 1 ? "it" : "them") + " back." : "Nothing could come out: the plants left are locked, or the only one of their kind.", 5000);
+        } });
+    }
+    // plants that were chosen but didn't fit
+    { const wt = waitTotal();
+      if (wt) {
+        const ids = Object.keys(S.waiting).filter(k => S.waiting[k] > 0 && byId[k]), names = ids.map(k => byId[k].name + (S.waiting[k] > 1 ? " ×" + S.waiting[k] : "")).join(", ");
+        out.push({ key: "W", keys: ["W|" + ids.map(k => k + S.waiting[k]).join(",")], photo: ids[0], idxs: [],
+          title: wt === 1 ? byId[ids[0]].name + " doesn't fit in the bed right now." : wt + " plants don't fit in the bed right now.",
+          sub: (wt === 1 ? "It stays" : names + ". They stay") + " on your shopping list, and " + (wt === 1 ? "goes" : "go") + " in if the bed gets bigger or you make room.",
+          fixLabel: "Take " + (wt === 1 ? "it" : "them") + " off the list",
+          fix() { S.waiting = {}; S.waitAck = false; save(); refresh(); toast("Removed " + names + "."); },
+          onLeave() { S.waitAck = true; } });
+      }
+    }
+    return out;
+  }
+  // worked out before each drawing of the plan: what to show, what was left, and which plants get a gold edge
+  function checksNow() {
+    leaveFresh();
+    const all = checksList(), shown = all.filter(c => !isLeft(c.keys)), warn = new Map();
+    shown.forEach(c => { if (c.mark) c.idxs.forEach(i => { if (i >= 0 && warn.get(i) !== "bad") warn.set(i, c.mark); }); });
+    // forget "left" marks for warnings that no longer exist, once there are a lot of them
+    if (S.leave && Object.keys(S.leave).length > 300) { const live = new Set(all.flatMap(c => c.keys)); Object.keys(S.leave).forEach(k => { if (!live.has(k)) delete S.leave[k]; }); }
+    chk = { all, shown, hidden: all.length - shown.length, warn };
+    return chk;
+  }
+  function checkRing() {
+    const k = chkHover || (chkOpen ? chkFocus : null), c = k && chk.shown.find(x => x.key === k);
+    window.Plan.setRing(c ? { pl: c.idxs.filter(i => i >= 0), ob: (c.ois || []).filter(i => i >= 0) } : null);
+  }
+  function openChecks(on, key) {
+    chkOpen = on; if (key) chkFocus = key;
+    if (on && !FLOAT() && (selAll().length || objSel >= 0)) deselect();
+    renderPlan(); renderSteps();
+    const card = $("#checkCard");
+    if (on && card) { if (!FLOAT()) card.scrollIntoView({ behavior: SMOOTH(), block: "nearest" }); const h = card.querySelector(".chk-hide"); if (h) h.focus({ preventScroll: true }); }
+    else if (!on) { const c = $("#chkChip"); if (c && !c.hidden) c.focus({ preventScroll: true }); }
+  }
+  const LEAF_IC = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 29V14"/><path d="M16 18c-6 0-9-3-9-8 6 0 9 3 9 8z"/><path d="M16 14c0-5 3-8 9-8 0 5-3 8-9 8z"/></svg>';
+  function renderChecks() {
+    const chip = $("#chkChip"), card = $("#checkCard"); if (!chip || !card) return;
+    const n = chk.shown.length;
+    chip.hidden = !n && !chkOpen; chip.setAttribute("aria-expanded", chkOpen ? "true" : "false"); chip.classList.toggle("on", chkOpen);
+    chip.innerHTML = '<b>' + n + '</b><span>' + (n === 1 ? "thing to check" : "things to check") + '</span>';
+    if (!chkOpen) { card.hidden = true; card.innerHTML = ""; checkRing(); return; }
+    if (!chk.shown.some(c => c.key === chkFocus)) chkFocus = n ? chk.shown[0].key : null;
+    const hadFocus = card.contains(document.activeElement);
+    card.hidden = false; card.innerHTML = "";
+    const head = document.createElement("div"); head.className = "chk-head";
+    head.innerHTML = '<span class="chk-n" aria-hidden="true">' + n + '</span><h2 id="chkTitle">Things to check</h2><button type="button" class="whybtn chk-hide">Hide</button>';
+    head.querySelector(".chk-hide").onclick = () => openChecks(false);
+    card.appendChild(head);
+    const lede = document.createElement("p"); lede.className = "lede"; lede.textContent = n ? "Nothing here stops you. These are just worth a look." : "Nothing to check. Your bed looks good."; card.appendChild(lede);
+    const list = document.createElement("div"); list.className = "chk-list"; card.appendChild(list);
+    const pic = c => c.photo ? '<img src="' + imgSrc(c.photo) + '" alt="">' : c.obj ? '<span class="chk-ic">' + objIcon(c.obj) + '</span>' : '<span class="chk-ic">' + LEAF_IC + '</span>';
+    const hover = (el, c) => { el.addEventListener("pointerenter", () => { chkHover = c.key; checkRing(); }); el.addEventListener("pointerleave", () => { chkHover = null; checkRing(); });
+      el.addEventListener("focusin", () => { chkHover = c.key; checkRing(); }); el.addEventListener("focusout", () => { chkHover = null; checkRing(); }); };
+    chk.shown.forEach(c => {
+      if (c.key !== chkFocus) {
+        const b = document.createElement("button"); b.type = "button"; b.className = "chk chk-row"; b.dataset.key = c.key;
+        b.innerHTML = pic(c) + '<span class="chk-t"><b>' + esc(c.title) + '</b><span>' + esc(c.sub) + '</span></span><span class="chk-show">Show me</span>';
+        b.onclick = () => { chkFocus = c.key; renderPlan(); if (!planInView() && c.idxs.length) $("#planWrap").scrollIntoView({ behavior: SMOOTH(), block: "center" }); const f = card.querySelector(".chk.on .btn"); if (f) f.focus({ preventScroll: true }); };
+        hover(b, c); list.appendChild(b); return;
+      }
+      const d = document.createElement("article"); d.className = "chk on"; d.dataset.key = c.key;
+      const ring = c.idxs.length ? (c.idxs.length === 1 ? " It's the plant with the gold ring." : " They're ringed in gold on the plan.") : "";
+      d.innerHTML = '<div class="chk-top">' + pic(c) + '<div class="chk-t"><h3>' + esc(c.title) + '</h3><p>' + esc(c.sub) + '</p></div></div>' + (c.more || ring ? '<p class="chk-more">' + esc((c.more || "") + ring).trim() + '</p>' : "") + '<div class="chk-acts"></div>';
+      const acts = d.querySelector(".chk-acts");
+      const btn = (label, cls, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.textContent = label; b.onclick = fn; acts.appendChild(b); return b; };
+      const after = () => { if (chkOpen) { const f = $("#checkCard .chk.on .btn, #checkCard .chk-hide"); if (f) f.focus({ preventScroll: true }); } };
+      btn(c.fixLabel, "btn primary", () => { c.fix(); after(); });
+      if (c.alt) btn(c.altLabel, "btn", () => { c.alt(); after(); });
+      if (!c.note) btn("Leave it", "btn chk-leave", () => { S.leave = S.leave || {}; if (!Object.keys(S.leave).length) S.leaveLight = lightMark(); c.keys.forEach(k => (S.leave[k] = 1)); if (c.onLeave) c.onLeave(); save(); renderPlan(); after();
+        toast(c.idxs.length ? "Left as it is. The note comes back if that plant moves or the bed's light changes." : "Left as it is.", 3500); });
+      { const live = c.idxs.filter(i => i >= 0 && S.placements[i]); if (live.length) { const sb = document.createElement("button"); sb.type = "button"; sb.className = "whybtn chk-sel"; sb.textContent = live.length === 1 ? "Select it" : "Select them"; sb.title = "Select on the bed plan, to move, lock or remove";
+        sb.onclick = () => { selectIdx(live); if (!planInView()) $("#planWrap").scrollIntoView({ behavior: SMOOTH(), block: "center" }); }; acts.appendChild(sb); } }
+      hover(d, c); list.appendChild(d);
+    });
+    const foot = document.createElement("p"); foot.className = "chk-foot";
+    foot.innerHTML = n ? "\"Leave it\" puts a note away. It comes back if that plant moves or the bed's light changes." : "";
+    if (chk.hidden) { const b = document.createElement("button"); b.type = "button"; b.className = "whybtn"; b.textContent = chk.hidden === 1 ? "Show the 1 you left" : "Show the " + chk.hidden + " you left";
+      b.onclick = () => { S.leave = {}; S.waitAck = false; save(); renderPlan(); const f = $("#checkCard .chk.on .btn"); if (f) f.focus({ preventScroll: true }); }; foot.append(" ", b); }
+    if (foot.childNodes.length) card.appendChild(foot);
+    if (hadFocus && !card.contains(document.activeElement)) { const f = card.querySelector(".chk.on .btn, .chk-hide"); if (f) f.focus({ preventScroll: true }); }
+    checkRing();
+  }
   // plants closer together than their spacing allows (early-dormant plants may tuck in among later ones)
   function overlapPairs() {
-    const out = [], P = S.placements;
-    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
-      const A = byId[P[i].id], B = byId[P[j].id], mix = !!A.dormant !== !!B.dormant;
-      if (Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y) < (A.spacing + B.spacing) / 24 * (mix ? 0.2 : 0.72)) out.push([P[i], P[j]]);
+    const out = [], P = S.placements, G = plantGrid(P, true);
+    for (let i = 0; i < P.length; i++) {
+      const A = byId[P[i].id], near = G.near(P[i].x, P[i].y, (A.spacing / 12 + G.maxSp) / 2 * 0.72);
+      for (let k = 0; k < near.length; k++) {
+        const j = near[k]; if (j <= i) continue;
+        const B = byId[P[j].id], mix = !!A.dormant !== !!B.dormant;
+        if (Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y) < (A.spacing + B.spacing) / 24 * (mix ? 0.2 : 0.72)) out.push([P[i], P[j]]);
+      }
     }
     return out;
   }
@@ -1686,7 +2450,7 @@
     document.querySelectorAll(".brow,.ocol,.pcard").forEach(e => e.classList.toggle("hl", !!id && e.dataset.id === id));
     window.Plan.setHover(id);
   }
-  function refresh() { renderLibrary(); renderBloom(); renderOrder(); renderShop(); renderPlan(); save(); }
+  function refresh() { renderLibrary(); renderBloom(); renderOrder(); renderShop(); renderPlan(); renderStages(); save(); }
   function fullRender() { renderShapesPanel(); renderDims(); renderChips(); refresh(); }
 
   // ---------- menus: one look for every dropdown and right-click menu ----------
@@ -1694,7 +2458,8 @@
   // open and redraws, for on/off settings), fn } | { head: "section title" } | { sep: true }. pos: an element to drop
   // below, or { x, y } on screen. items may be a function so a kept-open menu can redraw with fresh checks.
   // closing a plant's or object's right-click menu brings its card back
-  function closePlantMenu() { const m = document.getElementById("plantMenu"); if (m) { m.remove(); if (m.dataset.ctx) renderSelCard(); } }
+  let menuKeys = null;
+  function closePlantMenu() { const m = document.getElementById("plantMenu"); if (m) { if (menuKeys) { menuKeys.release(); menuKeys = null; } m.remove(); if (m.dataset.ctx) renderSelCard(); } }
   // a menu closes as soon as you press anywhere outside it (pressing on the plan redraws it, which can swallow a click);
   // the toolbar buttons toggle their own menus
   document.addEventListener("pointerdown", e => { const m = document.getElementById("plantMenu"); if (m && !m.contains(e.target) && !(e.target.closest && e.target.closest(".tmenu, .selbtn, [id='freeView'], [id='fHeight'], [id='fMonth'], [id='bloomSort']"))) closePlantMenu(); }, true);
@@ -1708,7 +2473,7 @@
         if (it.sep) { const h = document.createElement("div"); h.className = "ctxsep"; m.appendChild(h); return; }
         const b = document.createElement("button"); b.type = "button"; b.className = "ctxitem" + (it.danger ? " danger" : "") + (it.check ? " on" : ""); b.disabled = !!it.disabled;
         b.innerHTML = (it.check !== undefined ? '<span class="check">✓</span>' : "") + `<span class="ctxl">${it.icon || ""}${esc(it.label)}</span>` + (it.hint ? `<small>${esc(it.hint)}</small>` : "");
-        b.onclick = e => { e.stopPropagation(); if (it.keep) { it.fn(); build(); } else { closePlantMenu(); it.fn(); } };
+        b.onclick = e => { e.stopPropagation(); if (it.keep) { const at = menuKeys ? menuKeys.index() : -1; it.fn(); build(); if (menuKeys) menuKeys.remark(at >= 0 ? at : null); } else { closePlantMenu(); it.fn(); } };
         m.appendChild(b);
       });
     };
@@ -1718,6 +2483,8 @@
     m.style.left = Math.max(6, Math.min(x, window.innerWidth - m.offsetWidth - 10)) + "px";
     m.style.top = Math.max(6, Math.min(y, window.innerHeight - m.offsetHeight - 10)) + "px";
     setTimeout(() => document.addEventListener("click", closePlantMenu, { once: true }), 0);
+    // arrow keys move through it, Esc or Tab closes it, and the keyboard goes back to the button it came from
+    menuKeys = window.Dialog.menu(m, { opener: pos.getBoundingClientRect ? pos : null, close: closePlantMenu, label: pos.getBoundingClientRect ? (pos.textContent || "").replace("▾", "").trim() + " menu" : "Menu" });
     return m;
   }
   // what you can do with the selected plant(s); used by the right-click menu and the card beside the plant
@@ -1762,7 +2529,7 @@
       if (o.pts) { const off = o.w + 0.4, np = o.pts.map(q => [q[0] + off, q[1]]); const ok = np.every(q => Geo.pip(bed.poly, q[0], q[1])); const np2 = ok ? np : o.pts.map(q => [q[0] - off, q[1]]); c.pts = np2.every(q => Geo.pip(bed.poly, q[0], q[1])) ? np2 : o.pts.map(q => [q[0], q[1]]); c.x = c.pts.reduce((s2, q) => s2 + q[0], 0) / c.pts.length; c.y = c.pts.reduce((s2, q) => s2 + q[1], 0) / c.pts.length; S.objects.push(c); objSel = S.objects.length - 1; refresh(); toast("Added another path."); return; }
       const spots = [[step, 0], [-step, 0], [0, step], [0, -step]].map(([dx, dy]) => [o.x + dx, o.y + dy]).filter(q => Geo.pip(bed.poly, q[0], q[1]));
       if (spots.length) { c.x = spots[0][0]; c.y = spots[0][1]; }
-      S.objects.push(c); objSel = S.objects.length - 1; const r = settleObjects(); refresh(); toast("Added another " + d.label.toLowerCase() + "." + settleNote(r)); } });
+      S.objects.push(c); objSel = S.objects.length - 1; const r = settleObjects(); refresh(); toast("Added another " + (o.pts ? "path" : objWord(o.t)) + "." + settleNote(r)); } });
     if (d.rot && !o.pts) out.push({ label: "Turn 90°", short: "Turn 90°", fn: () => { o.rot = ((o.rot || 0) + 90) % 360; const r = settleObjects(); refresh(); if (r.moved || r.stuck) toast(settleNote(r).trim()); } });
     out.push({ label: "Remove this " + d.label.toLowerCase(), short: "Remove", danger: true, fn: () => { S.objects.splice(oi, 1); objSel = -1; refresh(); toast(d.label + " removed. Undo brings it back."); } });
     return out;
@@ -1774,17 +2541,29 @@
     m.dataset.ctx = "1"; renderSelCard();   // just the menu while it's open, not the card as well
   }
   const OBJ_ICON = { path: "▭", stone: "●", stump: "◎", rock: "⬬", birdbath: "◉", shrub: "✺", hedge: "▤", tree: "♣" };
-  const objIcon = t => `<i class="oic oic-${t}">${OBJ_ICON[t] || "•"}</i>`;
+  // each object as a small picture seen from above, in the colours the plan draws it in
+  const OBJ_PIC = {
+    path: '<rect x="13" y="3" width="14" height="34" rx="2" fill="#D9D0BE" stroke="#AFA28A" stroke-width="1.5"/><path d="M20 8v24" stroke="#AFA28A" stroke-width="1.5" stroke-dasharray="3 3"/>',
+    stone: '<circle cx="20" cy="20" r="13" fill="#BDB8AC" stroke="#8F8A7E" stroke-width="1.5"/><circle cx="16.5" cy="16.5" r="5.5" fill="#CDC9BF"/>',
+    stump: '<circle cx="20" cy="20" r="14" fill="#A27A55" stroke="#6E4F33" stroke-width="1.5"/><circle cx="20" cy="20" r="9" fill="none" stroke="#7E5B3C" stroke-width="1.2"/><circle cx="20" cy="20" r="4.5" fill="none" stroke="#7E5B3C" stroke-width="1.2"/>',
+    rock: '<path d="M5 25c0-8 6-14 15-14s15 5 15 13c0 5-5 7-15 7S5 30 5 25z" fill="#A19D93" stroke="#6F6B62" stroke-width="1.5"/><path d="M12 22c1-4 4-6 8-6" fill="none" stroke="#C4C0B6" stroke-width="2" stroke-linecap="round"/>',
+    birdbath: '<circle cx="20" cy="20" r="15" fill="#D4CFC4" stroke="#8F8A7E" stroke-width="1.5"/><circle cx="20" cy="20" r="10" fill="#A9D0E3" stroke="#8DB6CB" stroke-width="1"/><path d="M16 18c2-2 5-2 7 0" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>',
+    shrub: '<circle cx="20" cy="20" r="15" fill="#557A47" stroke="#3C5A32" stroke-width="1.5"/><circle cx="20" cy="11" r="5" fill="#628A52"/><circle cx="28" cy="16" r="5" fill="#628A52"/><circle cx="27" cy="26" r="5" fill="#628A52"/><circle cx="17" cy="29" r="5" fill="#628A52"/><circle cx="11" cy="21" r="5" fill="#628A52"/><circle cx="20" cy="20" r="4.5" fill="#6A9459"/>',
+    hedge: '<rect x="3" y="12" width="34" height="16" rx="8" fill="#557A47" stroke="#3C5A32" stroke-width="1.5"/><circle cx="11" cy="20" r="4.5" fill="#6A9459"/><circle cx="20" cy="20" r="4.5" fill="#6A9459"/><circle cx="29" cy="20" r="4.5" fill="#6A9459"/>',
+    tree: '<circle cx="20" cy="20" r="16" fill="#2F5A2A" fill-opacity=".14" stroke="#2F5A2A" stroke-width="1.3" stroke-dasharray="4 3"/><circle cx="20" cy="20" r="5" fill="#7A5636" stroke="#5A3E26" stroke-width="1.5"/>'
+  };
+  const objPic = t => '<svg viewBox="0 0 40 40" aria-hidden="true">' + (OBJ_PIC[t] || "") + '</svg>';
+  const objIcon = t => '<i class="oic oic-' + t + '">' + objPic(t) + '</i>';
   const objSize = t => { const d = Geo.OBJ[t]; return t === "path" ? "draw it" : d.shape === "circ" ? d.w + " ft" : d.w + " × " + d.h + " ft"; };
   const PLANT_ICON = '<i class="oic oic-plant">✿</i>';
   // put an object down at a spot on the bed (a path starts there and you click along to lay it out)
   function addObjectAt(t, x, y) {
-    if (!Geo.pip(bed.poly, x, y)) { toast("Click inside the bed."); return; }
+    if (!Geo.pip(bed.poly, x, y)) { nudgeHere("Click inside the bed."); return; }
     armed = null; paint = null; renderPaintBar(); clearSel(); closeAddCard();
     if (t === "path") { objArmed = null; objSel = -1; pathDraw = { pts: [[x, y]], w: Geo.OBJ.path.w }; renderPlan(); toast("Path started. Click more points along the bed, then Finish (or double-click).", 4500); return; }
     const d = Geo.OBJ[t]; S.objects.push({ t, x, y, w: d.w, h: d.h, rot: 0 });
     objArmed = null; pathDraw = null; objSel = S.objects.length - 1;
-    const r = settleObjects(); refresh(); toast(`Added the ${d.label.toLowerCase()}.` + settleNote(r) + " Drag it to move it; drag a white dot to resize it.", 4000);
+    const r = settleObjects(); refresh(); toast(`Added the ${objWord(t)}.` + settleNote(r) + " Drag it to move it. The bar above it resizes, turns or removes it.", 4500);
   }
   // pick an object from the Add menu, then click the bed where it goes
   function armObject(t) {
@@ -1812,50 +2591,53 @@
     paint = paint ? null : { brush: sunBase() === "shade" ? "full" : "shade", size: 2 };
     objArmed = null; pathDraw = null; armed = null; clearSel(); objSel = -1; closeAddCard(); renderPaintBar(); renderPlan();
     if (paint) showPlanTools();
-    if (paint && !quiet) toast("Pick a light, then drag across the bed to map where it falls. Press Done " + (TOUCH ? "" : "or Esc ") + "when you're finished.", 4500);
+    if (paint && !quiet) toast("Pick a light, then drag across the bed to map where it falls. Press Finish painting " + (TOUCH ? "" : "or Esc ") + "when you're done.", 4500);
   }
   function suggestClicked() {
+    // the bed's light was never set: ask, rather than quietly planting for part shade
+    if (!S.sunBase) { askSunBase(suggestClicked, Object.keys(S.sun.cells).length ? "You painted some spots, but not what the rest of the bed gets. Plants are only placed where the light suits them, so the planner needs to know." : ""); return; }
     clearSel(); objSel = -1; renderPlan();
     const c = counts(true), mine = PL.filter(p => c[p.id] > 0);   // the gap-filler carpet doesn't count as a pick
     if (!mine.length) { doSuggestPlanting(false); return; }
+    if (lastSuggest && lastSuggest.key === JSON.stringify(S.placements)) { doSuggestPlanting(lastSuggest.build); return; }
     askChoice("Suggest a planting", [
-      "I'll pick plants for each part of the bed, matched to its light, and lay them out so the bed is full once grown (every plant at its recommended spacing): plants that go well together, flowers from spring into fall, and short, middle and tall plants in the right places. Only plants that fit your garden choices are used.",
+      "The planner picks plants for each part of the bed, matched to its light, and lays them out so the bed is full once grown (every plant at its recommended spacing): plants that go well together, flowers from spring into fall, and short, middle and tall plants in the right places. Only plants that fit your garden choices are used.",
       `Build around the ${mine.length} kind${mine.length === 1 ? "" : "s"} of plant you have now, adding others that suit them, or start fresh with a whole new mix. Locked plants always stay. Each click gives a different planting, and you can undo it.`],
       [["Build around my plants", () => doSuggestPlanting(true)], ["Start fresh", () => doSuggestPlanting(false)]]);
   }
-  function arrangeClicked() { if (!S.placements.some(p => !p.c)) { toast("Add some plants to the bed first."); return; } clearSel(); objSel = -1; renderPlan(); openConfirmModal("arrange"); }
-  function fillClicked() { if (!S.placements.length) { toast("Add some plants to the bed first."); return; } clearSel(); objSel = -1; renderPlan(); openFillModal(); }
-  function clearClicked() { if (!S.placements.length) { toast("The bed is already empty."); return; } clearSel(); objSel = -1; renderPlan(); openConfirmModal("clear"); }
-  $("#mAdd").addEventListener("click", toggleMenu("mAdd", () => {
-    const items = [{ label: "A plant…", icon: PLANT_ICON, hint: "pick from a list", fn: () => openAddCard(null) }, { head: "Objects: pick one, then click the bed" }];
-    Object.keys(Geo.OBJ).forEach(t => items.push({ label: Geo.OBJ[t].label, icon: objIcon(t), hint: objSize(t), fn: () => armObject(t) }));
-    showMenu(items, $("#mAdd"), "objmenu", "mAdd");
-  }));
-  $("#mSun").addEventListener("click", toggleMenu("mSun", () => {
-    const L = window.Plan.ZONE_LAB, H = window.Plan.ZONE_HRS;
-    showMenu(() => [
-      { label: paint ? "Stop painting" : "Paint sun and shade…", hint: paint ? "" : "drag across the bed", fn: () => { if (!paint && needSunAsk()) sunLesson(); else togglePaint(); } },
-      { label: "Show me how", hint: "a short lesson", fn: () => sunLesson() },
-      { head: "Most of the bed gets" }
-    ].concat(["full", "part", "shade"].map(k => ({ label: L[k], hint: H[k], check: sunActive() && sunBase() === k, keep: true, fn: () => setSunBase(k) })))
-      .concat([{ sep: true }, { label: "Clear painted spots", disabled: !Object.keys(S.sun.cells).length, fn: () => { S.sun.cells = {}; save(); renderPaintBar(); renderPlan(); syncSunPrefs(); toast("Painted spots cleared. Undo brings them back."); } }]), $("#mSun"), "", "mSun");
-  }));
-  $("#mPlan").addEventListener("click", toggleMenu("mPlan", () => showMenu([
-    { label: "Suggest a planting…", hint: "picks plants for you", fn: suggestClicked },
+  function arrangeClicked() { if (!S.placements.some(p => !p.c)) { nudge("Add some plants to the bed first: press + Add on a plant in the Plants list, or Suggest a planting.", $("#mMore"), $("#btnSuggest")); return; } clearSel(); objSel = -1; renderPlan(); openConfirmModal("arrange"); }
+  function fillClicked() { if (!S.placements.length) { nudge("Add some plants to the bed first: press + Add on a plant in the Plants list, or Suggest a planting.", $("#mMore"), $("#btnSuggest")); return; } clearSel(); objSel = -1; renderPlan(); openFillModal(); }
+  function clearClicked() { if (!S.placements.length) { nudge("The bed is already empty.", $("#mMore"), null); return; } clearSel(); objSel = -1; renderPlan(); openConfirmModal("clear"); }
+  // Suggest is in plain view: "Suggest a planting" while the bed is empty or thin, "Suggest again" once it is planted
+  let lastSuggest = null;   // { build, key }: pressing Suggest again straight after a suggestion repeats it without asking
+  function syncSuggestBtn() {
+    const b = $("#btnSuggest"); if (!b) return;
+    const n = S.placements.filter(p => !p.c).length, thin = !n || fullnessNow() < 50;
+    b.classList.toggle("primary", thin); b.querySelector("span").textContent = thin ? "Suggest a planting" : "Suggest again";
+    b.title = thin ? "The planner picks plants that suit the light" + ((S.picks || []).length ? ", starting with your picks," : "") + " and lays them out" : "A different planting each time. Undo takes it back.";
+    document.querySelectorAll("#viewSeg button").forEach(x => { const on = (x.dataset.v === "photos") === (S.view === "photos"); x.classList.toggle("on", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
+  }
+  $("#btnSuggest").addEventListener("click", suggestClicked);
+  $("#viewSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; S.view = b.dataset.v === "photos" ? "photos" : "codes"; renderPlan(); save(); });
+  // everything less used lives under More
+  $("#mMore").addEventListener("click", toggleMenu("mMore", () => showMenu(() => [
+    { head: "Add" },
+    { label: "A plant…", icon: PLANT_ICON, hint: "pick from a list", fn: () => openAddCard(null) },
+    { label: "Pick plants I love", icon: '<i class="oic oic-heart">♥</i>', hint: "photos; Suggest uses them first", fn: () => openPicker() },
+    { label: "A path, stone, birdbath, tree…", icon: objIcon("birdbath"), hint: "goes to Bed", fn: () => { showStep("objects"); seeOpenStep(); } },
+    { head: "Sun and shade" },
+    { label: paint ? "Stop painting" : "Paint sun and shade areas…", hint: paint ? "" : "drag across the bed", fn: () => { const go = () => { if (!paint && needSunAsk()) sunLesson(); else togglePaint(); }; if (!paint && !S.sunBase) askSunBase(go, "Painting marks the spots that get different light from the rest of the bed, so first: what does most of the bed get?"); else go(); } },
+    { label: "Clear painted areas", disabled: !Object.keys(S.sun.cells).length, fn: () => { S.sun.cells = {}; save(); renderPaintBar(); renderPlan(); syncSunPrefs(); toast("Painted areas cleared. Undo brings them back."); } },
+    { head: "Plants on the bed" },
     { label: "Re-arrange…", hint: "same plants, new layout", fn: arrangeClicked },
     { label: "Fill gaps…", hint: "groundcover or companions", fn: fillClicked },
-    { sep: true },
-    { label: "Clear bed…", hint: "remove all plants", danger: true, fn: clearClicked }
-  ], $("#mPlan"), "", "mPlan")));
-  $("#mView").addEventListener("click", toggleMenu("mView", () => showMenu(() => [
-    { head: "Show plants as" },
-    { label: "Letters", check: S.view !== "photos", keep: true, fn: () => { S.view = "codes"; renderPlan(); save(); } },
-    { label: "Photos", check: S.view === "photos", keep: true, fn: () => { S.view = "photos"; renderPlan(); save(); } },
-    { sep: true },
+    { label: "Clear bed…", hint: "remove all plants", danger: true, fn: clearClicked },
+    { head: "Show" },
     { label: "Grid (1 ft squares)", check: S.showGrid !== false, keep: true, fn: () => { S.showGrid = S.showGrid === false; renderPlanOnly(); save(); } },
-    { label: "Sun colors", check: sunActive() && S.showSun !== false, disabled: !sunActive(), hint: sunActive() ? "" : "map sun first", keep: true, fn: () => { S.showSun = S.showSun === false; renderPlanOnly(); save(); } }
-  ], $("#mView"), "", "mView")));
+    { label: "Sun colors", check: sunActive() && S.showSun !== false, disabled: !sunActive(), hint: sunActive() ? "" : "set the sun first", keep: true, fn: () => { S.showSun = S.showSun === false; renderPlanOnly(); save(); } }
+  ], $("#mMore"), "", "mMore")));
 
+  $("#chkChip").addEventListener("click", () => openChecks(!chkOpen));
   // ---------- popup "select" buttons: a dropdown list like the rest of the app, instead of a native selection box ----------
   function bindSelectBtn(id, getOptions, getValue, onChange) {
     const btn = $("#" + id);
@@ -1879,6 +2661,7 @@
       m.style.left = Math.min(r.left, vw - mw - 10) + "px";
       m.style.top = Math.min(r.bottom + 4, vh - m.offsetHeight - 10) + "px";
       setTimeout(() => document.addEventListener("click", closePlantMenu, { once: true }), 0);
+      menuKeys = window.Dialog.menu(m, { opener: btn, close: closePlantMenu, label: "Choose one" });
     });
     return refreshLabel;
   }
@@ -1955,23 +2738,22 @@
     const btn = (html, cls, title, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = cls; b.innerHTML = html; b.title = title; b.onclick = fn; bar.appendChild(b); return b; };
     const lab = t => { const s2 = document.createElement("span"); s2.className = "pb-lab"; s2.textContent = t; bar.appendChild(s2); };
     const sep = () => { const s2 = document.createElement("span"); s2.className = "pb-sep"; bar.appendChild(s2); };
-    bar.title = "Drag on the bed to map the light. Esc or Done when you're finished.";
+    bar.title = "Drag on the bed to map the light. Esc or Finish painting when you're done.";
     ["full", "part", "shade", "erase"].forEach(k => btn(k === "erase" ? '<i class="zsw zerase"></i>Eraser' : `<i class="zsw" style="background:${Z[k]}"></i>${L[k]} <span class="zhrs">${H[k]}</span>`,
       "pb-btn" + (paint.brush === k ? " on" : ""), k === "erase" ? "Set back to the light most of the bed gets" : window.Plan.ZONE_TIP[k], () => { paint.brush = k; renderPaintBar(); }));
     sep();
     [[1, "S"], [2, "M"], [4, "L"]].forEach(([n, t]) => btn(`<i class="pb-dot" style="width:${4 + n * 2}px;height:${4 + n * 2}px"></i>`, "pb-btn pb-size" + (paint.size === n ? " on" : ""), n + " ft brush", () => { paint.size = n; renderPaintBar(); renderPlanOnly(); }));
     const sp = document.createElement("span"); sp.className = "pb-grow"; bar.appendChild(sp);
     const clr = btn("Clear", "btn small", "Wipe everything you painted (the bed goes back to its main light)", () => { S.sun.cells = {}; save(); renderPaintBar(); renderPlan(); syncSunPrefs(); toast("Painted spots cleared. Undo brings them back."); }); clr.disabled = !Object.keys(S.sun.cells).length;
-    btn("Done", "btn small primary", "Save the sun zones and stop mapping (Esc)", () => {
-      if (paint.fromStep && !Tour.on && !(S.done && S.done.sun)) { completeStep("sun", true); return; }   // step 4's palette: Done finishes the step too
-      endSunStep(); if (S.done && S.done.sun) { openSteps.delete("sun"); renderSteps(); }
+    btn("Finish painting", "btn small primary", "Save the sun zones and stop mapping (Esc)", () => {
+      endSunStep(); renderSteps();
     });
   }
 
   // ---------- plan callbacks ----------
   window.Plan.init($("#plan"), {
     onSelect(i, add, kind) {
-      objSel = -1;
+      objSel = -1; swapFor = null;
       if (i < 0) { clearSel(); }
       else if (kind) selectKind(i);
       else if (add) {
@@ -1989,22 +2771,24 @@
     isOnlySelected(i) { const s = selAll(); return s.length === 1 && s[0] === i; },
     // the card beside a selection follows the plant when the plan is zoomed or moved around
     onPanStart() { const c = $("#selCard"); if (c) c.style.visibility = "hidden"; },
-    onView() { const c = $("#selCard"); if (c) c.style.visibility = ""; renderSelCard(); },
+    onView() { const c = $("#selCard"); if (c) c.style.visibility = ""; objBusy = false; renderSelCard(); },
     onPlace(x, y) {
       if (!armed) return;
-      if (!Geo.pip(bed.poly, x, y)) { toast("Click inside the bed."); return; }
+      if (!Geo.pip(bed.poly, x, y)) { nudgeHere("Click inside the bed."); return; }
       S.placements.push({ id: armed, x, y }); notice = ""; noFit = []; refresh();
     },
     onHover(id) { if (id !== hoverId) setHover(id); },
     onContextMenu(idx, x, y) { openPlantMenu(idx, x, y); },
     onObjSelect(i) { objSel = i; clearSel(); optMode = "idle"; renderPlan(); },
     onObjMenu(i, x, y) { openObjMenu(i, x, y); },
-    onLockedDrag() { toast("Locked in place. " + (TOUCH ? "Press and hold it" : "Right-click it") + " and choose Unlock to move it.", 2500); },
-    onObjChange() { renderPlanOnly(); },
-    onObjDone() { const r = settleObjects(); refresh(); if (r.moved || r.stuck) toast(settleNote(r).trim(), 3500); },
+    onLockedDrag() { toast("Locked in place. " + (TOUCH ? "Tap" : "Click") + " it, then More, and choose Unlock to move it.", 3000); },
+    onObjChange() { if (!objBusy) { objBusy = true; renderObjBar(); const c = $("#selCard"); if (c) c.hidden = true; } renderPlanOnly(); },
+    onObjEditStart() { objBusy = true; renderObjBar(); },
+    onBedDragStart(h) { bedDragStart(h); }, onBedDrag(h, x, y) { bedDragTo(h, x, y); }, onBedDragEnd() { bedDragEnd(); },
+    onObjDone() { objBusy = false; const r = settleObjects(); refresh(); if (r.moved || r.stuck) toast(settleNote(r).trim(), 3500); },
     onPathPoint(x, y) {
       if (!pathDraw) return;
-      if (!Geo.pip(bed.poly, x, y)) { toast("Click inside the bed."); return; }
+      if (!Geo.pip(bed.poly, x, y)) { nudgeHere("Click inside the bed."); return; }
       const l = pathDraw.pts[pathDraw.pts.length - 1]; if (l && Math.hypot(l[0] - x, l[1] - y) < 0.4) return;
       pathDraw.pts.push([x, y]); renderPlan();
     },
@@ -2024,10 +2808,10 @@
     pathDraw = null; objSel = S.objects.length - 1; clearSel();
     const r = settleObjects(); refresh(); toast("Path added." + settleNote(r) + " Drag the white dots to reshape it, the orange dot for width.", 4500);
   }
-  function renderPlanOnly() { window.Plan.render(planCtx()); }
+  function renderPlanOnly() { window.Plan.render(planCtx()); syncEmptyBed(); }
 
   // ---------- toolbar / buttons ----------
-  const fileDate = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return z(d.getFullYear() % 100) + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); };
+  const fileDate = () => { const d = new Date(), z = n => String(n).padStart(2, "0"); return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate()); };   // 2026-12-10
   const gardenName = () => (S.name || "").trim() || "My Garden";
   const safeFile = t => t.replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, " ").trim() || "My Garden";
   function renderName() {
@@ -2036,7 +2820,8 @@
     const list = (arr, map) => (arr || []).map(k => map[k]).filter(Boolean).join(", ");
     const sun = list(pr.sun, sunL);
     if (nm) $("#hdrTitle").textContent = nm + " Planner";
-    else $("#hdrTitle").innerHTML = PLANTS.some(p => p.annual || p.shrub) ? 'Perennial Bed Planner <i class="friends">and friends</i>' : "Perennial Bed Planner";
+    // "and friends" only while annuals or shrubs are switched on in What kind of garden?
+    else $("#hdrTitle").innerHTML = (pr.kinds || []).some(k => (k === "annual" && PLANTS.some(p => p.annual)) || (k === "shrub" && PLANTS.some(p => p.shrub))) ? 'Perennial Bed Planner <i class="friends">and friends</i>' : "Perennial Bed Planner";
     const kindsTxt = (() => { const ann = S.prefs.kinds.includes("annual") && PLANTS.some(p => p.annual), shr = S.prefs.kinds.includes("shrub") && PLANTS.some(p => p.shrub); return ann && shr ? "Perennials, annuals and shrubs" : ann ? "Perennials and annuals" : shr ? "Perennials and shrubs" : "All perennials"; })();
     $("#hdrSub").textContent = [sun, kindsTxt, "Zone 6B", "Southern Michigan"].filter(Boolean).join(" · ");
     if ($("#gName").value !== (S.name || "")) $("#gName").value = S.name || "";
@@ -2044,10 +2829,15 @@
   $("#gName").addEventListener("input", e => { S.name = e.target.value; renderName(); save(); });
   $("#btnSave").addEventListener("click", () => {
     const blob = new Blob([JSON.stringify({ app: "perennial-garden-planner", version: 2, plan: S }, null, 1)], { type: "application/json" });
-    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileDate() + " " + safeFile(gardenName()) + " plan.json";
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = safeFile(gardenName()) + " plan " + fileDate() + ".json";
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
-    toast("Plan saved to your Downloads folder."); window.Stats && Stats.use("save");
+    savedKey = planKey();
+    toast("Plan saved to your Downloads folder. To bring it back later, press Open plan and choose this file.", 6000); window.Stats && Stats.use("save");
   });
+  // has the garden changed since it was last saved to a file or opened from one?
+  let savedKey = null;
+  const planKey = () => snapState() + "|" + (S.name || "");
+  const unsavedWork = () => (S.placements.length || S.objects.length) && planKey() !== savedKey;
   $("#fileOpen").addEventListener("change", e => {
     const f = e.target.files && e.target.files[0]; if (!f) return; window.Stats && Stats.use("open");
     const r = new FileReader();
@@ -2055,20 +2845,33 @@
       try {
         const j = JSON.parse(r.result), plan = j.plan || j;
         if (!plan || !Array.isArray(plan.placements) || !plan.shape) throw new Error("not a planner file");
+        if (plan.placements.some(p => !p || typeof p.id !== "string" || !isFinite(p.x) || !isFinite(p.y))) throw new Error("not a planner file");
+        // a drawn bed far bigger than the planner's own limit (60 ft) can't be a real plan, and would bog the page down
+        if (Array.isArray(plan.freePoly) && plan.freePoly.some(q => !Array.isArray(q) || !isFinite(q[0]) || !isFinite(q[1]) || Math.abs(q[0]) > 150 || Math.abs(q[1]) > 150)) throw new Error("bed too big");
         const before = plan.placements.length, goneKinds = new Set(plan.placements.filter(p => !byId[p.id]).map(p => p.id)).size;
         plan.placements = plan.placements.filter(p => byId[p.id]);
         const gone = before - plan.placements.length;
-        S = Object.assign(freshState(), plan); S.prefs = Object.assign(freshState().prefs, plan.prefs || {}); S.waiting = cleanWaiting(S.waiting); migratePrefs(plan.prefs);
-        init(false); save();
-        toast("Opened " + gardenName() + "." + (gone ? " " + goneKinds + (goneKinds === 1 ? " kind of plant in it is" : " kinds of plants in it are") + " no longer on the site, so " + gone + (gone === 1 ? " plant was" : " plants were") + " left out." : ""), gone ? 8000 : undefined);
-      } catch (err) { toast("That file isn't a saved garden plan.", 5000); }
+        // sizes outside what the size boxes allow are brought inside, and the visitor is told
+        const shp = Geo.SHAPES[plan.shape], fixed = [];
+        if (shp && plan.dims && typeof plan.dims === "object") shp.params.forEach(q => { const v = +plan.dims[q.k]; if (plan.dims[q.k] != null && (!isFinite(v) || v < q.min || v > q.max)) fixed.push(q); });
+        const open = () => {
+          { const w = document.getElementById("welcome"), o = w && w.querySelector("#wcOwn"); if (o) o.click(); }
+          swapGarden(() => { S = Object.assign(freshState(), plan); S.prefs = Object.assign(freshState().prefs, plan.prefs || {}); S.waiting = cleanWaiting(S.waiting); migratePrefs(plan.prefs); init(false); save(); });
+          savedKey = planKey(); goStage("arrange"); pickerRefresh();
+          toast("Opened " + gardenName() + "." + (gone ? " " + goneKinds + (goneKinds === 1 ? " kind of plant in it is" : " kinds of plants in it are") + " no longer on the site, so " + gone + (gone === 1 ? " plant was" : " plants were") + " left out." : "")
+            + (fixed.length ? " Its bed size was outside what the planner allows (" + fixed.map(q => q.min + " to " + q.max + " ft") .filter((t, i, a) => a.indexOf(t) === i).join(", ") + "), so it was brought inside." : ""), gone || fixed.length ? 9000 : undefined);
+        };
+        // the plan on screen has changes that were never saved to a file: ask before replacing it
+        if (unsavedWork()) askChoice("Open this plan?", ["Opening a saved plan replaces your current plan, including the bed, plants and choices.", "If you want to keep the current one, press Cancel and use Save plan first. (Undo also brings it back, until you close the page.)"], [["Open the plan", open]]);
+        else open();
+      } catch (err) { toast(err && err.message === "bed too big" ? "That plan's bed is far bigger than the planner can draw (the longest bed is 60 ft), so it wasn't opened." : "That file isn't a saved garden plan.", 6000); }
       e.target.value = "";
     };
     r.readAsText(f);
   });
-  $("#q").addEventListener("input", e => { S.filter.q = e.target.value; renderLibrary(); save(); });
+  $("#q").addEventListener("input", e => { S.filter.q = e.target.value; S.filter.all = false; renderLibrary(); save(); });   // "Show them anyway" lasts for one search
   // one click puts the Plants filters back to showing everything (the sort order stays)
-  $("#fReset").onclick = () => { Object.assign(S.filter, { q: "", height: "", sun: "", color: "", group: "none" }); $("#q").value = ""; refreshHeight(); refreshSun(); refreshLibGroup(); renderLibrary(); save(); };
+  $("#fReset").onclick = () => { Object.assign(S.filter, { q: "", height: "", sun: "", color: "", group: "none", all: false }); $("#q").value = ""; refreshHeight(); refreshSun(); refreshLibGroup(); renderLibrary(); save(); };
   $("#bloomFilter").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; S.bloomFilter = b.dataset.f; document.querySelectorAll("#bloomFilter button").forEach(x => x.classList.toggle("on", x === b)); renderBloom(); save(); });
   // groundcovers to offer: low plants that suit the step-2 choices (sun, origin, safety)
   function groundcovers() {
@@ -2107,9 +2910,11 @@
   // ---------- generic pop-up window, used for confirmations and the Fill gaps picker ----------
   let curModalRerender = null;
   function modalEsc(e) { if (e.key === "Escape") closeModal(); }
+  let modalRelease = null;
   function closeModal() {
     const ov = document.getElementById("modalOverlay"); if (ov) ov.remove();
     curModalRerender = null; document.removeEventListener("keydown", modalEsc);
+    if (modalRelease) { const r = modalRelease; modalRelease = null; r(); }   // the keyboard goes back to where it was
   }
   // Every pop-up window has a fixed header and (when build uses them) a fixed top section and a fixed
   // button row at the bottom; only the middle "scroll" section scrolls. build(regions, rerender) fills
@@ -2119,7 +2924,7 @@
     const ov = document.createElement("div"); ov.className = "overlay on"; ov.id = "modalOverlay";
     const box = document.createElement("div"); box.className = "modal" + (opts && opts.wide ? " wide" : "");
     const head = document.createElement("div"); head.className = "modal-head";
-    const h2 = document.createElement("h2"); h2.textContent = title;
+    const h2 = document.createElement("h2"); h2.textContent = title; h2.id = "modalTitle";
     const x = document.createElement("button"); x.type = "button"; x.className = "modal-x"; x.setAttribute("aria-label", "Close"); x.innerHTML = "&times;"; x.onclick = closeModal;
     head.appendChild(h2); head.appendChild(x); box.appendChild(head);
     const fp = opts && opts.fp ? " fillpick" : "";
@@ -2135,6 +2940,8 @@
     const rerender = () => { top.innerHTML = ""; scroll.innerHTML = ""; bottom.innerHTML = ""; build(regions, rerender); };
     curModalRerender = rerender;
     rerender();
+    // a real dialog: named by its title, the keyboard starts on its main button and stays inside until it closes
+    modalRelease = window.Dialog.hold(box, { labelledby: "modalTitle", initial: box.querySelector(".po-acts .btn.primary, .po-acts .btn, .modal-bottom .btn") || x });
   }
   let optMode = "idle";
   // ---------- the card beside a selected plant or object ----------
@@ -2168,19 +2975,32 @@
     const groups = {}; idxs.forEach(i => { const id = S.placements[i].id; (groups[id] = groups[id] || []).push(i); });
     const ids = Object.keys(groups), cnt = counts(), group = idxs.map(i => S.placements[i]);
     if (idxs.length === 1) {
-      const pl = byId[ids[0]], tox = pl.toxic && pl.toxic.length ? window.toxLabel(pl) : "", p0 = group[0];
-      cardHead(card, `<img src="${imgSrc(pl.id)}" alt=""><div><div class="sc-name">${esc(pl.name)}${icons(pl)}</div><div class="sc-sub">${esc(pl.latin)}</div></div>`, deselect);
-      const f = document.createElement("div"); f.className = "sc-facts";
-      f.innerHTML = `<span>${esc(Ch.heightText(pl))} tall</span><span>${pl.spacing} in apart</span><span>${cnt[pl.id] || 0} in the bed</span>` +
-        `<div class="sc-sun"><i class="zsw" style="background:${window.Plan.sunTip ? (pl.sun.length > 1 ? "linear-gradient(90deg," + ["full", "part", "shade"].filter(z => pl.sun.includes(z)).map(z => window.Plan.ZONE[z]).join(",") + ")" : window.Plan.ZONE[pl.sun[0]]) : ""}"></i>${esc(window.Plan.sunNeed(pl))}</div>` +
-        (tox ? `<div class="sc-tox">${esc(tox)}</div>` : "") +
-        (pl.invasive ? `<div class="sc-inv">↔ Can escape the garden: ${esc(pl.invasive.note)}</div>` : "") + (window.winterCare(pl) ? `<div class="sc-cold">${window.isTender(pl) ? "❄ Not winter-hardy here: " : "Winter: "}${esc(window.winterCare(pl).short)}</div>` : "") + (p0.lock ? '<div class="sc-lock">Locked in place</div>' : "");
+      const pl = byId[ids[0]], p0 = group[0], n = cnt[pl.id] || 0;
+      if (swapFor === p0) { buildSwapCard(card, p0); return; }
+      swapFor = null;
+      cardHead(card, '<img class="sc-photo" src="' + imgSrc(pl.id) + '" alt=""><div><div class="sc-name">' + esc(pl.name) + '</div><div class="sc-sub">' + esc(pl.latin) + '</div></div>', deselect);
+      const f = document.createElement("dl"); f.className = "sc-dl";
+      f.innerHTML = '<dt>Height</dt><dd>' + esc(tallWords(pl)) + '</dd>' + (pl.bloom ? '<dt>Flowers</dt><dd>' + esc(bloomWords(pl)) + '</dd>' : '<dt>Flowers</dt><dd>Grown for its leaves</dd>') +
+        '<dt>Likes</dt><dd>' + esc(likesWords(pl)) + '</dd><dt>Space</dt><dd>' + pl.spacing + ' in apart</dd><dt>On the bed</dt><dd>' + (n === 1 ? "1 of these" : n + " of these") + (p0.lock ? " · this one is locked" : "") + '</dd>';
       card.appendChild(f);
-      cardActs(card, plantActions(group));
+      const know = knowList(pl);
+      if (know.length) { const k = document.createElement("ul"); k.className = "sc-know"; k.innerHTML = know.map(x => '<li>' + x.icon + '<span>' + esc(x.text) + '</span></li>').join(""); card.appendChild(k); }
+      const acts = plantActions(group), row = document.createElement("div"); row.className = "sc-acts sc-main";
+      const mk = (label, cls, fn, title) => { const b = document.createElement("button"); b.type = "button"; b.className = "btn small" + (cls ? " " + cls : ""); b.textContent = label; if (title) b.title = title; b.onclick = e => { e.stopPropagation(); fn(e); }; row.appendChild(b); return b; };
+      mk("Remove", "danger", acts[3].fn, "Take this plant off the bed");
+      mk("Swap", "", () => { swapFor = p0; renderSelCard(); const q = $("#selCard .sc-search"); if (q && !TOUCH) q.focus({ preventScroll: true }); }, "Put a different plant in this spot");
+      if ((window.PLANT_PAGES || []).includes(pl.id)) { const l = document.createElement("a"); l.className = "btn small"; l.href = "plant.html?id=" + encodeURIComponent(pl.id); l.textContent = "More info"; l.title = "Open " + pl.name + "'s own page: photo, care, companions, where to buy"; row.appendChild(l); }
+      const moreB = mk("More", "tmenu", () => {
+        if (document.getElementById("plantMenu")) { closePlantMenu(); return; }
+        const i0 = S.placements.indexOf(p0), kind = i0 >= 0 ? sameKind(i0) : [];
+        showMenu([acts[0], acts[1], acts[2]].concat(kind.length > 1 ? [{ label: "Select all " + pl.name + " (" + kind.length + ")", fn: () => { selectKind(i0); renderPlan(); } }] : [],
+          [{ label: "Select more plants…", fn: () => { multiTap = true; renderPlan(); toast((TOUCH ? "Tap" : "Click") + " other plants to add them to the selection. Press Done when finished.", 4000); } }]), moreB);
+      }, "Lock, move, duplicate, select more");
+      moreB.insertAdjacentHTML("beforeend", ' <span class="caret">▾</span>');
+      card.appendChild(row);
       cardCompanions(card, idxs[0]);
-      cardTip(card, TOUCH ? "To pick several, press and hold a plant and choose Select more plants." : "Ctrl-click more plants to select several, or Shift-click to select every plant of a kind.");
     } else {
-      cardHead(card, `<div><div class="sc-name">${idxs.length} plants selected</div><div class="sc-sub">${ids.length} kind${ids.length > 1 ? "s" : ""}. Click a name to remove it from the selection.</div></div>`, deselect);
+      cardHead(card, `<div><div class="sc-name">${idxs.length} plants selected</div><div class="sc-sub">${ids.length} kind${ids.length > 1 ? "s" : ""}. ${TOUCH ? "Tap" : "Click"} a name to remove it from the selection.</div></div>`, deselect);
       const chips = document.createElement("div"); chips.className = "sc-chips";
       ids.forEach(id => { const b = document.createElement("button"); b.type = "button"; b.className = "sc-chip"; b.innerHTML = `<span class="sc-cn">${esc(byId[id].name)} <b>×${groups[id].length}</b></span><span class="sc-rm">Remove</span>`; b.title = "Remove " + byId[id].name + " from the selection (it stays in the bed)";
         b.onclick = e => { e.stopPropagation(); const rest = idxs.filter(i => S.placements[i].id !== id); if (!rest.length) clearSel(); else { selIdx = rest[rest.length - 1]; extraSel = rest.slice(0, -1); } renderPlan(); }; chips.appendChild(b); });
@@ -2188,6 +3008,46 @@
       cardActs(card, plantActions(group));
       cardTip(card, TOUCH || multiTap ? "Tap plants to add or remove them" + (multiTap ? "" : " (press and hold one, then Select more plants)") + ". Drag the card by its top to move it out of the way." : "Ctrl-click plants to add or remove them; Shift-click to add or remove every plant of a kind. While you hold the key this card fades, so you can click plants under it. You can also drag the card by its top.");
     }
+  }
+  // the facts that used to be badges on the plant's circle, in words
+  function knowList(pl) {
+    const out = [], ic = (cls, k, body) => '<span class="ic ' + cls + '" data-k="' + k + '">' + body + '</span>';
+    if (pl.native) out.push({ icon: ic("ic-nat", "nat", LEAF), text: "Michigan native" + (pl.gfav ? ", also sold at garden centers" : "") });
+    else if (pl.gfav) out.push({ icon: ic("ic-gar", "gar", "◆"), text: "Garden favorite (not native)" });
+    if (deerEats(pl)) out.push({ icon: ic("ic-deer", "deer", DEER), text: deerTip(pl) }); else if (pl.deer === "A" || pl.deer === "B") out.push({ icon: ic("ic-nat", "nat", DEER), text: "Deer seldom eat it" });
+    if (pl.toxic && pl.toxic.length) out.push({ icon: ic("ic-tox", "tox", "!"), text: window.toxLabel(pl) });
+    if (pl.fam === "daisy") out.push({ icon: ic("ic-df", "daisy", "✿"), text: "Daisy family (related to ragweed)" });
+    const w = window.winterCare(pl); if (w) out.push({ icon: ic("ic-cold", "cold", "❄"), text: (window.isTender(pl) ? "Not winter-hardy here: " : "Winter: ") + w.short });
+    if (pl.invasive) out.push({ icon: ic("ic-inv", "inv", "↔"), text: "Can escape the garden: " + pl.invasive.note });
+    return out;
+  }
+  // Swap: a different plant for the same spot. Only plants that suit the light there and need no more room are offered,
+  // your picks first, then kinds already on the bed, then the nearest in height.
+  let swapFor = null, compOpen = false;
+  function swapChoices(p0) {
+    const pl = byId[p0.id], z = zoneAt(p0.x, p0.y), cnt = counts(), picks = S.picks || [];
+    const rank = q => (picks.includes(q.id) ? 0 : cnt[q.id] ? 1 : 2);
+    return PL.filter(q => q.id !== pl.id && (!z || q.sun.includes(z)) && q.spacing <= pl.spacing * 1.2 && !q.filler && (matchesPrefs(q) || picks.includes(q.id) || cnt[q.id] > 0))
+      .sort((x, y) => rank(x) - rank(y) || Math.abs(Geo.hMean(x) - Geo.hMean(pl)) - Math.abs(Geo.hMean(y) - Geo.hMean(pl)) || x.name.localeCompare(y.name));
+  }
+  function buildSwapCard(card, p0) {
+    const pl = byId[p0.id], z = zoneAt(p0.x, p0.y), all = swapChoices(p0), cnt = counts(), picks = S.picks || [];
+    cardHead(card, '<img class="sc-photo" src="' + imgSrc(pl.id) + '" alt=""><div><div class="sc-name">Swap ' + esc(pl.name) + ' for…</div><div class="sc-sub">' + (z ? "Plants that suit " + ZWORD[z] + " and fit this spot" : "Plants that fit this spot") + '</div></div>', deselect);
+    const back = document.createElement("button"); back.type = "button"; back.className = "whybtn sc-back"; back.textContent = "← Back to " + pl.name; back.onclick = e => { e.stopPropagation(); swapFor = null; renderSelCard(); }; card.appendChild(back);
+    if (!all.length) { const d = document.createElement("p"); d.className = "sc-none"; d.textContent = "No other plant fits this spot and its light."; card.appendChild(d); return; }
+    const q = document.createElement("input"); q.type = "search"; q.className = "sc-search"; q.placeholder = "Search by name"; q.setAttribute("aria-label", "Search plants to swap in"); card.appendChild(q);
+    const list = document.createElement("div"); list.className = "sc-list"; card.appendChild(list);
+    const draw = () => {
+      const t = q.value.trim().toLowerCase(), rows = all.filter(x => !t || (x.name + " " + x.latin).toLowerCase().includes(t)).slice(0, 30);
+      list.innerHTML = rows.length ? "" : '<p class="sc-none">No match.</p>';
+      rows.forEach(x => {
+        const r = document.createElement("button"); r.type = "button"; r.className = "sc-row";
+        r.innerHTML = '<img src="' + imgSrc(x.id) + '" alt="" loading="lazy"><span class="sc-rn">' + esc(x.name) + '<em>' + esc(tallWords(x)) + ' · ' + esc(bloomWords(x)) + '</em></span><small>' + (picks.includes(x.id) ? "My pick" : cnt[x.id] ? cnt[x.id] + " on bed" : "") + '</small>';
+        r.onclick = e => { e.stopPropagation(); p0.id = x.id; swapFor = null; window.Stats && Stats.add(x.id); refresh(); toast("Swapped " + pl.name + " for " + x.name + ". Undo brings it back.", 3500); };
+        list.appendChild(r);
+      });
+    };
+    q.oninput = draw; draw();
   }
   // researched good neighbors for the selected plant; click one to plant it right beside
   function companionsFor(id) {
@@ -2205,7 +3065,12 @@
   function cardCompanions(card, idx) {
     const anchor = S.placements[idx], src = window.COMPANION_SOURCES || [], cnt = counts(), list = companionsFor(anchor.id).slice(0, 6);
     const box = document.createElement("div"); box.className = "sc-comp";
-    box.innerHTML = `<div class="sc-comp-h"><b>Goes well with</b>${list.length ? " <span>click one to plant it beside</span>" : " <span>no researched pairings yet</span>"}</div>`;
+    if (!list.length) return;
+    { const tg = document.createElement("button"); tg.type = "button"; tg.className = "sc-comp-tog"; tg.setAttribute("aria-expanded", compOpen ? "true" : "false");
+      tg.innerHTML = '<span class="lg-arr">' + (compOpen ? "▾" : "▸") + '</span> Goes well with <span class="sc-comp-n">' + list.length + '</span>';
+      tg.onclick = e => { e.stopPropagation(); compOpen = !compOpen; renderSelCard(); const t2 = $("#selCard .sc-comp-tog"); if (t2) t2.focus({ preventScroll: true }); };
+      box.appendChild(tg); card.appendChild(box); if (!compOpen) return;
+      box.insertAdjacentHTML("beforeend", '<div class="sc-comp-h"><span>' + (TOUCH ? "Tap" : "Click") + ' one to plant it beside</span></div>'); }
     const why = document.createElement("div"); why.className = "sc-why";
     const showWhy = c => { const s2 = c && c.src.map(i => src[i]).filter(Boolean)[0]; why.innerHTML = c ? `<b>${esc(byId[c.id].name)}:</b> ${esc(c.why)}` + (s2 ? ` <a href="${esc(s2.url)}" target="_blank" rel="noopener">Source</a>` : "") : ""; };
     list.forEach(c => {
@@ -2216,7 +3081,7 @@
       box.appendChild(r);
     });
     if (list.length) box.appendChild(why);
-    card.appendChild(box); showWhy(list[0]);
+    showWhy(list[0]);
   }
   function buildObjCard(card) {
     const o = S.objects[objSel], d = Geo.OBJ[o.t];
@@ -2246,10 +3111,41 @@
     const y = Math.max(6, Math.min(r.top - wr.top - 8, wr.height - ch - 6));
     card.style.left = Math.round(x) + "px"; card.style.top = Math.round(y) + "px";
   }
+  // A tapped object: its white dots, and a small bar right above it. Resize opens the size boxes (the dots do the
+  // same by hand), Turn gives a quarter turn, Remove takes it off the bed.
+  let objMore = false, objBusy = false, objBarFor = -1;
+  function renderObjBar() {
+    const bar = $("#objBar"); if (!bar) return;
+    const o = objSel >= 0 ? S.objects[objSel] : null, ctxOpen = document.getElementById("plantMenu");
+    if (objSel !== objBarFor) { objMore = false; objBarFor = objSel; }
+    if (!o || objBusy || paint || armed || objArmed || pathDraw || window.Plan.isDrawing() || (ctxOpen && ctxOpen.dataset.ctx) || (window.Lesson && window.Lesson.on)) { bar.hidden = true; return; }
+    const d = Geo.OBJ[o.t], f = v => (Math.round(v * 4) / 4).toString().replace(/\.5$/, "½").replace(/\.25$/, "¼").replace(/\.75$/, "¾").replace(/^0([½¼¾])/, "$1");
+    const size = o.pts ? f(o.w) + " ft wide" : d.shape === "circ" ? f(o.w) + " ft" : f(o.w) + " × " + f(o.h) + " ft";
+    const had = bar.contains(document.activeElement) ? [...bar.querySelectorAll("button")].indexOf(document.activeElement) : -1;
+    bar.hidden = false; bar.innerHTML = '<span class="ob-name"><b>' + esc(o.pts ? "Path" : objWord(o.t).replace(/^./, c => c.toUpperCase())) + '</b><small>' + size + '</small></span>';
+    const btn = (label, cls, icon, fn, title) => { const b = document.createElement("button"); b.type = "button"; b.className = "ob-btn" + (cls ? " " + cls : ""); b.innerHTML = icon + '<span>' + label + '</span>'; b.title = title; b.onclick = e => { e.stopPropagation(); fn(); }; bar.appendChild(b); return b; };
+    const I = p2 => '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p2 + '</svg>';
+    const rz = btn("Resize", objMore ? "on" : "", I('<path d="M4 16 16 4M10 4h6v6M4 10v6h6"/>'), () => { objMore = !objMore; renderSelCard(); if (objMore) { toast("Type a size, or drag a white dot on the " + (o.pts ? "path" : objWord(o.t)) + ".", 3500); const i = $("#selCard input"); if (i && !TOUCH) i.focus({ preventScroll: true }); } }, "Change its size");
+    rz.setAttribute("aria-expanded", objMore ? "true" : "false");
+    if (d.rot && !o.pts) btn("Turn", "", I('<path d="M15.5 8A6 6 0 1 0 16 11"/><path d="M16 3.5V8h-4.5"/>'), () => { const act = objActions(objSel).find(x => x.short === "Turn 90°"); if (act) act.fn(); }, "Turn it a quarter turn");
+    { const dup = objActions(objSel).find(x => x.short === "Duplicate"); if (dup) btn("Copy", "", I('<rect x="7" y="7" width="9" height="9"/><path d="M13 7V4H4v9h3"/>'), () => dup.fn(), "Add another one like it"); }
+    btn("Remove", "danger", I('<path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/>'), () => { const act = objActions(objSel).find(x => x.short === "Remove"); if (act) act.fn(); }, "Take it off the bed");
+    // above the object, or below it when there is no room above
+    const el = document.querySelector('#plan .ob[data-oi="' + objSel + '"]'), wr = $("#planWrap").getBoundingClientRect();
+    if (!el) { bar.style.left = "8px"; bar.style.top = "8px"; }
+    else { const r0 = el.getBoundingClientRect(), r = { left: r0.left, right: r0.right, top: r0.top, bottom: r0.bottom, width: r0.width };
+      document.querySelectorAll("#plan .obh").forEach(hd => { const q = hd.getBoundingClientRect(); r.top = Math.min(r.top, q.top); r.bottom = Math.max(r.bottom, q.bottom); });   // clear of its dots too
+      const bw = bar.offsetWidth, bh = bar.offsetHeight, pr = $("#plan").getBoundingClientRect();
+      let x = r.left + r.width / 2 - wr.left - bw / 2, y = r.top - wr.top - bh - 8;
+      if (y < pr.top - wr.top + 2) y = Math.min(wr.height - bh - 4, r.bottom - wr.top + 8);
+      bar.style.left = Math.round(Math.max(4, Math.min(wr.width - bw - 4, x))) + "px"; bar.style.top = Math.round(Math.max(4, y)) + "px"; }
+    if (had >= 0) { const b = bar.querySelectorAll("button")[had] || bar.querySelector("button"); if (b) b.focus({ preventScroll: true }); }
+  }
   function renderSelCard() {
     const card = $("#selCard"); if (!card) return;
     const isObj = objSel >= 0 && S.objects[objSel], idxs = selAll();
-    const ctxOpen = document.getElementById("plantMenu"), busy = paint || armed || objArmed || pathDraw || window.Plan.isDrawing() || !$("#addCard").hidden || (ctxOpen && ctxOpen.dataset.ctx)
+    renderObjBar();
+    const ctxOpen = document.getElementById("plantMenu"), busy = (isObj && !objMore) || paint || armed || objArmed || pathDraw || window.Plan.isDrawing() || !$("#addCard").hidden || (ctxOpen && ctxOpen.dataset.ctx)
       || (multiTap && innerWidth <= 1050);   // on a phone the card would cover the plants you're tapping
     if (busy || (!isObj && !idxs.length)) { card.hidden = true; card.innerHTML = ""; if (!isObj && !idxs.length) delete card.dataset.pin; return; }
     card.innerHTML = ""; card.hidden = false;
@@ -2270,7 +3166,7 @@
     addSpot = spot; const card = $("#addCard"); card.hidden = false; card.innerHTML = "";
     renderPlan();
     const z = spot ? zoneAt(spot.x, spot.y) : null;
-    cardHead(card, `<span class="sc-oic">${PLANT_ICON}</span><div><div class="sc-name">${spot ? "Add a plant here" : "Add a plant"}</div><div class="sc-sub">${z ? "Plants that suit " + esc(window.Plan.ZONE_LAB[z].toLowerCase()) + " here (" + esc(window.Plan.ZONE_HRS[z]) + " of direct sun)" : spot ? "Plants that fit your choices" : "Placed where it suits best. Right-click the bed to choose a spot."}</div></div>`, closeAddCard);
+    cardHead(card, `<span class="sc-oic">${PLANT_ICON}</span><div><div class="sc-name">${spot ? "Add a plant here" : "Add a plant"}</div><div class="sc-sub">${z ? "Plants that suit " + esc(window.Plan.ZONE_LAB[z].toLowerCase()) + " here (" + esc(window.Plan.ZONE_HRS[z]) + " of direct sun)" : spot ? "Plants that fit your choices" : "Placed where it suits best. " + (TOUCH ? "Press and hold" : "Right-click") + " the bed to choose a spot."}</div></div>`, closeAddCard);
     const q = document.createElement("input"); q.type = "search"; q.className = "sc-search"; q.placeholder = "Search by name"; card.appendChild(q);
     const list = document.createElement("div"); list.className = "sc-list"; card.appendChild(list);
     q.oninput = () => renderAddList(list, q.value);
@@ -2301,7 +3197,7 @@
     section("Go well with plants nearby", sec1, p => "goes with " + goes[p.id]);
     section("Already in your bed", sec2, p => cnt[p.id] + " in the bed · " + Ch.heightText(p));
     section(sec1.length || sec2.length ? "More plants" : "Plants", sec3, p => Ch.heightText(p) + " · " + p.spacing + " in apart");
-    if (!pool.length) list.innerHTML = `<div class="sc-empty">${qq ? "No match. Try another name." : "No plants match your choices for this light. Try widening them in What kind of garden?, Plants to watch out for or How much sun?"}</div>`;
+    if (!pool.length) list.innerHTML = `<div class="sc-empty">${qq ? "No match. Try another name." : "No plants match your choices for this light. Widen your choices under Plants (What kind of garden?, Plants to watch out for), or change the light under Bed."}</div>`;
   }
   function addPlantHere(id) {
     const pl = byId[id], spot = addSpot; notice = ""; noFit = []; window.Stats && Stats.add(id);
@@ -2320,19 +3216,19 @@
     if (mode === "reset") {
       title = "Start over";
       lines = [
-        "I will clear everything and go back to an empty bed: your plants, objects and mapped sun zones, the garden name, the bed size and shape, and your sun and garden choices.",
+        "This clears everything and goes back to an empty bed: your plants, objects and mapped sun zones, the garden name, the bed size and shape, and your sun and garden choices.",
         "If you want to keep this plan, press Cancel and use Save plan first."
       ];
     } else if (mode === "clear") {
       title = "Clear bed";
       lines = [
-        `I will remove all ${S.placements.length} plants from the bed, including any groundcover filler.`,
+        `This removes all ${S.placements.length} plants from the bed, including any groundcover filler.`,
         "The plant list on the left stays as it is, so you can add plants again afterward." + (S.objects.length ? " Objects like paths and birdbaths stay; " + (TOUCH ? "press and hold" : "right-click") + " one to remove it." : "")
       ];
     } else {
       title = "Re-arrange";
       lines = [
-        `I will keep the same kinds of plants and set them out again in a new natural-looking layout, adding or taking out a few of them so the bed is about 100% full once grown (every plant at its recommended spacing). Locked plants stay where they are.`,
+        `This keeps the same kinds of plants and sets them out again in a new natural-looking layout, adding or taking out a few of them so the bed is about 100% full once grown (every plant at its recommended spacing). Locked plants stay where they are.`,
         "Where each plant sits now will be replaced" + (hasFill ? ", and any groundcover filler will be cleared (you can fill the gaps again afterward)." : "."),
         "Not happy with the result? Click Re-arrange again for a different layout."
       ];
@@ -2342,7 +3238,7 @@
       const acts = document.createElement("div"); acts.className = "po-acts";
       const ok = document.createElement("button"); ok.type = "button"; ok.className = "btn primary"; ok.textContent = "Confirm";
       // starting over also forgets which lessons were seen, so they play again like the first time
-      ok.onclick = () => { closeModal(); if (mode === "reset") { Seen.clear(); S = freshState(); init(true); welcome(); } else if (mode === "clear") doClear(); else doArrange(); };
+      ok.onclick = () => { closeModal(); if (mode === "reset") { Seen.clear(); swapGarden(() => { S = freshState(); init(true); }); pickerRefresh(); goStage("plants", { replace: true }); welcome(); } else if (mode === "clear") doClear(); else doArrange(); };
       const no = document.createElement("button"); no.type = "button"; no.className = "btn small"; no.textContent = "Cancel";
       no.onclick = closeModal;
       acts.appendChild(ok); acts.appendChild(no); bottom.appendChild(acts);
@@ -2366,7 +3262,7 @@
       const lab = document.createElement("span"); lab.className = "fp-lab"; lab.textContent = "No groundcover matches your choices. Try adding more sun or origin choices.";
       top.appendChild(lab);
     } else {
-      const lab = document.createElement("div"); lab.className = "fp-lab fp-full"; lab.innerHTML = "<span class=\"fp-hint\">I will tuck a low groundcover into the empty spaces between your plants, in light that suits it. Click a name to pick one or more, then confirm. Click a photo to enlarge it.</span>";
+      const lab = document.createElement("div"); lab.className = "fp-lab fp-full"; lab.innerHTML = "<span class=\"fp-hint\">This tucks a low groundcover into the empty spaces between your plants, in light that suits it. Click a name to pick one or more, then confirm. Click a photo to enlarge it.</span>";
       top.appendChild(lab);
       const tiles = document.createElement("div"); tiles.className = "fp-tiles";
       list.forEach(p => {
@@ -2412,13 +3308,13 @@
     bottom.appendChild(acts);
   }
   document.addEventListener("keydown", e => {
-    if (e.key !== "Escape" || document.getElementById("modalOverlay") || window.Plan.isDrawing() || window.Lesson.on) return;
+    if (e.key !== "Escape" || document.getElementById("modalOverlay") || document.getElementById("prefAsk") || window.Plan.isDrawing() || window.Lesson.on || Work.on) return;
     if (document.getElementById("plantMenu")) { closePlantMenu(); return; }
     if (!$("#addCard").hidden) { closeAddCard(); return; }
     if (paint) { endSunStep(); return; }
     if (armed || objArmed || pathDraw) { armed = null; objArmed = null; pathDraw = null; renderPlan(); return; }
     if (multiTap) { multiTap = false; renderPlan(); return; }
-    if (selAll().length || objSel >= 0) { if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || "")) e.target.blur(); deselect(); }
+    if (selAll().length || objSel >= 0) { if (/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || "")) e.target.blur(); deselect(); return; }
   });
   { const passThru = on => { const c = $("#selCard"), a = document.activeElement; if (c) c.classList.toggle("passthru", on && !(a && c.contains(a) && a.tagName === "INPUT")); };
     const multiKey = e => e.ctrlKey || e.metaKey || e.shiftKey;
@@ -2431,20 +3327,35 @@
   $("#btnRedo").addEventListener("click", redo);
   // Re-arrange: the same kinds of plants in a new layout, with a few more or fewer of them so the bed ends
   // up about 100% full once grown. Locked plants stay where they are.
-  function doArrange() {
+  async function doArrange() {
+    if (Work.on) return;
     const q = counts(true), lockN = {}; S.placements.forEach(p => { if (p.lock && !p.c) lockN[p.id] = (lockN[p.id] || 0) + 1; });
     const items = () => Object.keys(q).filter(id => q[id] > 0 && byId[id]).map(id => ({ plant: byId[id], n: q[id] }));
     // build three layouts and keep the best one: fewest plants left waiting first, then the best height order
     const q0 = Object.assign({}, q); let best = null;
-    for (let k = 0; k < 3; k++) {
-      Object.keys(q).forEach(id => delete q[id]); Object.assign(q, q0);
-      relayout(true, items()); fitToFull(q, items, lockN); heightPolish();
-      const sc = waitTotal() * 1000 + heightWrong();
-      if (!best || sc < best.sc) best = { sc, placements: S.placements.map(p => Object.assign({}, p)), waiting: Object.assign({}, S.waiting), seed: S.seed, q: Object.assign({}, q), un: Object.assign({}, lastUnplaced) };
-    }
-    S.placements = best.placements; S.waiting = best.waiting; S.seed = best.seed; lastUnplaced = best.un;
-    Object.keys(q).forEach(id => delete q[id]); Object.assign(q, best.q);
-    refresh();
+    const many = Object.keys(q).reduce((s, id) => s + q[id], 0), big = many > BIG_BED, rounds = many <= BIG_BED ? 3 : many <= 600 ? 2 : 1;
+    Work.start("Re-arranging your bed…", big);
+    try {
+      for (let k = 0; k < rounds; k++) {
+        await Work.step(0.05 + 0.9 * k / rounds, rounds > 1 ? "Trying layout " + (k + 1) + " of " + rounds : "Setting out the plants");
+        Object.keys(q).forEach(id => delete q[id]); Object.assign(q, q0);
+        if (big) await inTurns(relayoutSteps(true, items(), true), 0.05 + 0.9 * (k + 0.2) / rounds, rounds > 1 ? "Trying layout " + (k + 1) + " of " + rounds : "Setting out the plants"); else relayout(true, items(), false);
+        if (big) {
+          await Work.step(0.05 + 0.9 * (k + 0.35) / rounds, "Putting short plants in front and tall ones behind"); await inTurns(heightSortSteps(), 0.05 + 0.9 * (k + 0.4) / rounds, "Putting short plants in front and tall ones behind");
+          // a big bed: plants that found no room wait on the shopping list, as always; single plants fill what room is left
+          await Work.step(0.05 + 0.9 * (k + 0.5) / rounds, "Filling the last gaps");
+          if (!waitTotal()) await topUp(q, null, lockN);
+          trimToFull(q, lockN);
+        } else fitToFull(q, items, lockN);
+        if (big) await heightPolishBig(0.05 + 0.9 * (k + 0.8) / rounds, 0.05 + 0.9 * (k + 0.98) / rounds); else { await Work.step(0.05 + 0.9 * (k + 0.8) / rounds, "Putting short plants in front and tall ones behind"); heightPolish(); }
+        const sc = waitTotal() * 1000 + heightWrong();
+        if (!best || sc < best.sc) best = { sc, placements: S.placements.map(p => Object.assign({}, p)), waiting: Object.assign({}, S.waiting), seed: S.seed, q: Object.assign({}, q), un: Object.assign({}, lastUnplaced) };
+      }
+      S.placements = best.placements; S.waiting = best.waiting; S.seed = best.seed; lastUnplaced = best.un;
+      Object.keys(q).forEach(id => delete q[id]); Object.assign(q, best.q);
+      await Work.step(1, "Drawing the bed");
+      refresh();
+    } finally { Work.end(); }
     toast("New arrangement, " + fullnessNow() + "% full once grown. Click Re-arrange again for another.", 3500);
   }
   // ---------- Suggest a planting ----------
@@ -2503,6 +3414,8 @@
       while (chosen.length < k) {
         const taken = new Set(chosen.map(p => p.id));
         const covered = new Set(MONTHS.filter(m => chosen.some(p => bloomsIn(p, m))));
+        // months with nothing in bloom anywhere in the bed so far; the last picks are kept for them (the finish ribbon needs April to October); very small beds have too few kinds for that
+        const bare = MONTHS.filter(m => !zones.some(z2 => picks[z2].some(p => bloomsIn(p, m)))), lastPicks = k >= 6 && k - chosen.length <= bare.length;
         const tiers = [0, 0, 0]; chosen.forEach(p => tiers[tierOf(p)]++);
         let best = null, bestS = -Infinity;
         pool.forEach(p => {
@@ -2511,11 +3424,14 @@
           const links = chosen.filter(q => goesWith(p, q)).length;
           sc += chosen.length ? 2 * Math.min(links, 3) : 0.25 * pool.filter(q => goesWith(p, q)).length;   // pairs well / a well-connected first pick
           sc += 0.6 * MONTHS.filter(m => !covered.has(m) && bloomsIn(p, m)).length;                         // blooms when nothing else does
-          const t = tierOf(p); sc += 1.2 * Math.max(-1, Math.min(1.5, wantTier[t] * k - tiers[t]));        // keeps front / middle / back in balance
+          const t = tierOf(p);
+          if (lastPicks && tiers[t] < Math.ceil(wantTier[t] * k)) sc += 5 * bare.filter(m => bloomsIn(p, m)).length;   // ...and fills a month the whole bed still lacks (while its height group has room)
+          sc += 1.2 * Math.max(-1, Math.min(1.5, wantTier[t] * k - tiers[t]));        // keeps front / middle / back in balance
           if ((p.kind === "grass" || p.kind === "fern") && !chosen.some(q => q.kind === p.kind)) sc += 0.8;   // a fern or grass for texture
           if (p.kind === "bulb" && chosen.some(q => q.kind === "bulb")) sc -= 3;
           if (p.kind === "mat" && chosen.filter(q => q.kind === "mat").length >= 1) sc -= 1.5;
           if (p.hHi > depthIn * 0.8) sc -= 2.5;                                                           // too tall for this bed
+          if (p.spacing <= 12 && chosen.filter(q => q.spacing <= 12).length >= Math.ceil(k / 2)) sc -= 6;   // enough kinds of small plants: many small ones alone can't be packed to a full bed
           sc -= 1.2 * zones.filter(z2 => z2 !== z && picks[z2].some(q2 => q2.id === p.id)).length;        // variety between zones
           if (p.native) sc += 0.2;
           sc += rnd() * 1.6;
@@ -2533,25 +3449,76 @@
   // Bring the bed to about 100% full once grown: if it came out short, add more of the plants that still
   // fit (smallest first); if it came out over, take a couple out of the biggest groups. q is how many of
   // each, items() turns it into what relayout lays out, lockN the locked plants that must stay.
+  const footprint = id => Math.PI * Math.pow(byId[id].spacing / 24, 2);
+  // how full the bed would be with one more plant of this kind (not rounded)
+  const fullWith = id => (S.placements.reduce((s, p) => s + footprint(p.id), 0) + (id ? footprint(id) : 0)) / (plantableArea() || 1) / FULL_AT * 100;
+  // Take single plants out until the bed is no more than 100% full: from the biggest groups first, and the
+  // plant standing closest to its neighbors. Locked plants and the last plant of a kind always stay.
+  function trimToFull(q, lockN) {
+    for (let guard = 0; guard < 400 && fullnessNow() > fullGoal(); guard++) {
+      const P = S.placements, n = {}; P.forEach(p => { if (!p.c) n[p.id] = (n[p.id] || 0) + 1; });
+      const free = id => n[id] - (lockN[id] || 0);
+      const kinds = Object.keys(n).filter(id => free(id) > 0 && n[id] > 1);
+      const id = kinds.filter(k => free(k) > (byId[k].spacing >= 24 ? 1 : 3)).sort((a, b) => n[b] * footprint(b) - n[a] * footprint(a))[0]
+        || kinds.sort((a, b) => n[b] * footprint(b) - n[a] * footprint(a))[0];
+      if (!id) break;
+      const G = plantGrid(P); let worst = -1, ws = Infinity;
+      P.forEach((p, i) => {
+        if (p.id !== id || p.lock || p.c) return;
+        const s = Geo.spFt(byId[id]); let m = 9;
+        G.near(p.x, p.y, (s + G.maxSp) / 2).forEach(j => { if (j !== i) m = Math.min(m, Math.hypot(P[j].x - p.x, P[j].y - p.y) / ((s + Geo.spFt(byId[P[j].id])) / 2)); });
+        if (m < ws) { ws = m; worst = i; }
+      });
+      if (worst < 0) break;
+      P.splice(worst, 1); if (q && q[id] > 0) q[id] -= 1;
+    }
+  }
+  // Big beds: bring the bed up to full by setting single plants into the gaps that are left (smallest kinds
+  // first, each near others of its kind, at the right depth and in the light it was picked for).
+  async function topUp(q, zonesOf, lockN) {
+    const t = Geo.depthTargets(selected()), full = new Set(), start = fullWith();
+    for (let g = 0; g < 600 && fullWith() < fullGoal() - 1; g++) {
+      const ok = Object.keys(q).filter(k => q[k] > 0 && !full.has(k)).sort((a, b) => footprint(a) - footprint(b)), id = ok[g % 3] || ok[0];
+      if (!id) break;
+      if (Math.round(fullWith(id)) > fullGoal()) { full.add(id); continue; }
+      const np = Geo.placeOne(bed, byId, S.placements, id, t, 1 + g, zonesOf && zonesOf[id]);
+      if (!np) { full.add(id); continue; }
+      S.placements.push(np); q[id] += 1;
+      if (g % 4 === 3) await Work.step(0.55 + 0.25 * Math.min(1, (fullWith() - start) / Math.max(1, fullGoal() - 1 - start)), "Filling the last gaps");
+    }
+    await Work.step(0.8, "Putting short plants in front and tall ones behind");
+    await inTurns(heightSortSteps(), 0.82, "Putting short plants in front and tall ones behind");
+  }
   function fitToFull(q, items, lockN) {
-    const fp = id => Math.PI * Math.pow(byId[id].spacing / 24, 2), full = new Set();
+    const fp = footprint, full = new Set();
     for (let g = 0; g < 16 && fullnessNow() < fullGoal() - 4; g++) {
       const ok = Object.keys(q).filter(k => q[k] > 0 && !full.has(k)).sort((a, b) => fp(a) - fp(b)), id = ok[g % 3] || ok[0];
       if (!id) break;
       const add = byId[id].spacing >= 24 ? 1 : 2; q[id] += add; relayout(false, items());
       if ((lastUnplaced[id] || 0) > 0 || lightBadIdx().some(i => S.placements[i].id === id)) { q[id] -= add; full.add(id); relayout(false, items()); }
     }
-    for (let g = 0; g < 14 && fullnessNow() > fullGoal() + 2; g++) {
+    for (let g = 0; g < 14 && fullnessNow() > fullGoal(); g++) {
       const id = Object.keys(q).filter(k => q[k] - (lockN[k] || 0) > (byId[k].spacing >= 24 ? 1 : 3)).sort((a, b) => q[b] * fp(b) - q[a] * fp(a))[0];
       if (!id) break;
       q[id] -= q[id] > 3 ? 2 : 1; relayout(false, items());
     }
+    trimToFull(q, lockN);   // whatever happens, never leave the bed over 100%
   }
-  function doSuggestPlanting(build) {
+  // which of My picks a suggestion can use: use (suit the light, and within the number of kinds the bed has room
+  // for; the first ones picked when there are more), off (the light doesn't suit), extra (over that number)
+  function pickPlan() {
+    const areas = zoneAreas(), zones = ["full", "part", "shade"].filter(z => areas[z] >= 2), all = (S.picks || []).filter(id => byId[id]);
+    const fit = all.filter(id => byId[id].sun.some(z => zones.includes(z))), off = all.filter(id => !fit.includes(id));
+    const cap = zones.reduce((s, z) => s + Math.max(2, Math.min(9, Math.round(Math.sqrt(areas[z])))), 0);
+    return { use: fit.slice(0, cap), off, extra: fit.slice(cap), zones };   // in the order they were picked: the first ones picked are the ones kept
+  }
+  async function doSuggestPlanting(build) {
+    if (Work.on) return;
     const locked = [...new Set(S.placements.filter(p => p.lock && !p.c).map(p => p.id))];
-    const mine = counts(true), keep = [...new Set((build ? PL.filter(p => mine[p.id] > 0).map(p => p.id) : []).concat(locked))];
+    const pk = pickPlan();   // My picks come first: the ones that suit this bed's light, as many kinds as the bed has room for
+    const mine = counts(true), keep = [...new Set(pk.use.concat(build ? PL.filter(p => mine[p.id] > 0).map(p => p.id) : [], locked))];
     const plan = planPlanting(keep, (Date.now() % 100000) + 1);
-    if (!plan || !Object.keys(plan.q).length) { toast("No plants match your choices for the light in this bed. Try widening them in What kind of garden?, Plants to watch out for or How much sun?"); return; }
+    if (!plan || !Object.keys(plan.q).length) { toast("No plants match your choices for the light in this bed. Widen your choices under Plants (What kind of garden?, Plants to watch out for), or change the light under Bed.", 7000); return; }
     // never fewer than the locked plants of a kind already on the bed
     const lockN = {}; S.placements.forEach(p => { if (p.lock && !p.c) lockN[p.id] = (lockN[p.id] || 0) + 1; });
     Object.keys(lockN).forEach(id => (plan.q[id] = Math.max(plan.q[id] || 0, lockN[id])));
@@ -2559,27 +3526,56 @@
     // each plant stays in the light zone(s) it was picked for
     const zonesOf = {}; plan.zones.forEach(z => plan.picks[z].forEach(p => (zonesOf[p.id] = (zonesOf[p.id] || []).concat(z))));
     const q = plan.q, items = () => Object.keys(q).filter(id => q[id] > 0).map(id => ({ plant: byId[id], n: q[id], zones: zonesOf[id] }));
-    S.placements = S.placements.filter(p => p.lock && !p.c); S.waiting = {};
-    let first = true;
-    for (let pass = 0; pass < 10; pass++) {
-      relayout(first, items()); first = false;
-      // anything that didn't fit, or only fit in light it can't take, gets trimmed and the layout runs again
-      const over = Object.assign({}, lastUnplaced);
-      lightBadIdx().forEach(i => { const p = S.placements[i]; if (!p.lock) over[p.id] = (over[p.id] || 0) + 1; });
-      const ids = Object.keys(over); if (!ids.length) break;
-      let changed = false;
-      ids.forEach(id => { const cut = Math.min(over[id], q[id] - (lockN[id] || 0)); if (cut > 0) { q[id] -= cut; changed = true; } });
-      if (!changed) break;
-    }
-    fitToFull(q, items, lockN); heightPolish();
-    notice = ""; noFit = []; selIdx = -1; extraSel = [];
-    refresh();
+    const big = Object.keys(q).reduce((s, id) => s + q[id], 0) > BIG_BED;
+    Work.start("Planning your bed…", big);
+    try {
+      await Work.step(0.05, "Choosing plants for the light in each part of the bed");
+      S.placements = S.placements.filter(p => p.lock && !p.c); S.waiting = {};
+      let first = true;
+      for (let pass = 0; pass < (big ? 1 : 10); pass++) {
+        await Work.step(big ? 0.1 : 0.1 + 0.04 * pass, "Setting out the plants");
+        if (big) await inTurns(relayoutSteps(first, items(), true), 0.25, "Setting out the plants"); else relayout(first, items(), false);
+        first = false;
+        if (big) { await Work.step(0.4, "Putting short plants in front and tall ones behind"); await inTurns(heightSortSteps(), 0.45, "Putting short plants in front and tall ones behind"); }
+        // anything that didn't fit, or only fit in light it can't take, gets trimmed and the layout runs again
+        const over = Object.assign({}, lastUnplaced);
+        lightBadIdx().forEach(i => { const p = S.placements[i]; if (!p.lock) over[p.id] = (over[p.id] || 0) + 1; });
+        const ids = Object.keys(over); if (!ids.length) break;
+        let changed = false;
+        ids.forEach(id => { const cut = Math.min(over[id], q[id] - (lockN[id] || 0)); if (cut > 0) { q[id] -= cut; changed = true; } });
+        if (!changed) break;
+      }
+      if (big) {
+        // a big bed is laid out once: what didn't fit is simply left off, then single plants fill what room is left
+        S.waiting = {}; lastUnplaced = {};
+        await Work.step(0.55, "Filling the last gaps");
+        await topUp(q, zonesOf, lockN); trimToFull(q, lockN);
+      } else { await Work.step(0.5, "Filling the bed to about 100%"); fitToFull(q, items, lockN); }
+      if (big) await heightPolishBig(0.85, 0.98); else { await Work.step(0.85, "Putting short plants in front and tall ones behind"); heightPolish(); }
+      notice = ""; noFit = []; selIdx = -1; extraSel = [];
+      await Work.step(1, "Drawing the bed");
+      growSoon(); refresh();
+    } finally { Work.end(); }
     const kinds = Object.keys(q).filter(id => q[id] > 0).length, n = S.placements.filter(p => !p.c).length;
     const light = plan.zones.map(z => window.Plan.ZONE_LAB[z].toLowerCase());
-    toast(`Suggested ${kinds} kinds, ${n} plants, for ${light.length > 1 ? light.slice(0, -1).join(", ") + " and " + light[light.length - 1] : light[0]}. Click again for a different planting.`);
+    lastSuggest = { build, key: JSON.stringify(S.placements) };
+    // what became of the picks: said plainly, in the toast and as cards under Things to check
+    const onBed = new Set(S.placements.map(p => p.id)), used = pk.use.filter(id => onBed.has(id)), noRoom = pk.extra.concat(pk.use.filter(id => !onBed.has(id)));
+    const names = ids => { const ns = ids.map(id => byId[id].name); return ns.length > 1 ? ns.slice(0, -1).join(", ") + " and " + ns[ns.length - 1] : ns[0]; };
+    const bedLight = pk.zones.map(z => ZWORD[z]).join(" and ");
+    pickNotes = [];
+    if (pk.off.length <= 3) pk.off.forEach(id => pickNotes.push({ id, title: byId[id].name + " needs " + lightNeed(byId[id]) + ", so it was left out.", sub: "Your bed is " + bedLight + ". It stays in My picks." }));
+    else pickNotes.push({ id: pk.off[0], title: pk.off.length + " of your picks need different light, so they were left out.", sub: names(pk.off) + ". Your bed is " + bedLight + ". They stay in My picks." });
+    if (noRoom.length) pickNotes.push({ id: noRoom[0], title: noRoom.length === 1 ? byId[noRoom[0]].name + " did not fit." : noRoom.length + " of your picks did not fit.", sub: (noRoom.length === 1 ? "" : "No room for " + names(noRoom) + ". ") + "Your picks go in in the order you picked them, as many as the bed has room for. Make the bed bigger, or take the heart off a pick you can do without. " + (noRoom.length === 1 ? "It stays" : "They stay") + " in My picks." });
+    if (pickNotes.length || used.length) {
+      renderPlan();
+      toast((pickNotes.length ? pickNotes[0].title + (pickNotes.length > 1 ? " More under Things to check." : "") + " " : "") + `Suggested ${kinds} kind${kinds === 1 ? "" : "s"}${used.length ? " (" + used.length + " of them your pick" + (used.length === 1 ? "" : "s") + ")" : ""}, ${n} plant${n === 1 ? "" : "s"}.`, pickNotes.length ? 7000 : 4500);
+      return;
+    }
+    toast(`Suggested ${kinds} kind${kinds === 1 ? "" : "s"}, ${n} plant${n === 1 ? "" : "s"}, for ${light.length > 1 ? light.slice(0, -1).join(", ") + " and " + light[light.length - 1] : light[0]}. Press Suggest again for a different planting.`);
   }
   function doClear() { S.placements = []; S.waiting = {}; selIdx = -1; notice = ""; noFit = []; refresh(); toast("Bed cleared."); }
-  $("#btnReset").addEventListener("click", () => { clearSel(); objSel = -1; renderPlan(); toStepsEnd(); openConfirmModal("reset"); });
+  $("#btnReset").addEventListener("click", () => { clearSel(); objSel = -1; renderPlan(); toStepsEnd(true); openConfirmModal("reset"); });
   // Build the guide PDF; returns the jsPDF document
   function buildPdf() {
     const sel = selected();
@@ -2594,12 +3590,13 @@
   function closePreview() {
     const box = $("#pvw"); box.hidden = true; $("#pvBody").innerHTML = ""; pvFrame = null;
     if (pvUrl) { URL.revokeObjectURL(pvUrl); pvUrl = null; } pvBlob = null;
-    document.body.style.overflow = ""; if (pvPrev && pvPrev.focus) pvPrev.focus();
+    document.body.style.overflow = ""; if (pvRelease) { const r = pvRelease; pvRelease = null; r(true); } if (pvPrev && pvPrev.focus) pvPrev.focus();
   }
+  let pvRelease = null;
   function openPreview(doc, fname) {
     pvBlob = doc.output("blob"); pvName = fname; if (pvUrl) URL.revokeObjectURL(pvUrl); pvUrl = URL.createObjectURL(pvBlob);
     const box = $("#pvw"), body = $("#pvBody"); pvPrev = document.activeElement; body.innerHTML = ""; $("#pvName").textContent = fname; box.hidden = false; document.body.style.overflow = "hidden";
-    $("#pvSave").focus();
+    pvRelease = window.Dialog.hold(box, { label: "Your PDF guide: " + fname, initial: "#pvSave" });
     // computers: the browser's own PDF viewer; phones and tablets can't show a PDF inside a page, so draw the pages (PDF.js)
     const phone = window.matchMedia("(pointer: coarse)").matches || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
     if (!phone && navigator.pdfViewerEnabled !== false) { const f = document.createElement("iframe"); f.title = "PDF guide preview"; f.src = pvUrl; body.appendChild(f); pvFrame = f; return; }
@@ -2607,9 +3604,9 @@
     const url = pvUrl;
     (window.pdfjsLib ? Promise.resolve() : loadScript("lib/pdf.min.js")).then(() => {
       pdfjsLib.GlobalWorkerOptions.workerSrc = "lib/pdf.worker.min.js";
-      return pvBlob.arrayBuffer();
-    }).then(buf => pdfjsLib.getDocument({ data: buf }).promise).then(async pdf => {
-      if (pvUrl !== url) return; body.innerHTML = "";
+      return pvUrl === url && pvBlob ? pvBlob.arrayBuffer() : null;   // the preview was closed before the viewer arrived: nothing to draw
+    }).then(buf => buf && pdfjsLib.getDocument({ data: buf }).promise).then(async pdf => {
+      if (!pdf || pvUrl !== url) return; body.innerHTML = "";
       const w = Math.min(body.clientWidth - 16, 900), dpr = Math.min(window.devicePixelRatio || 1, 2);
       for (let i = 1; i <= pdf.numPages; i++) {
         if (pvUrl !== url) return;
@@ -2648,44 +3645,44 @@
     });
   }
   $("#btnPdf").addEventListener("click", () => {
-    if (!S.placements.length) { toast("Add some plants to the bed first."); return; }
-    const busy = $("#busy"), bar = $("#busyBar"), txt = $("#busyText"); busy.classList.add("on"); bar.style.width = "3%";
+    if (!S.placements.length) { nudge("Add some plants to the bed first. The guide is made from what's planted.", $("#btnPdf"), $("#btnSuggest")); return; }
+    const busy = $("#busy"), bar = $("#busyBar"), txt = $("#busyText"); $("#busyTitle").textContent = "Making your PDF…"; busy.classList.remove("quiet"); busy.classList.add("on"); bar.style.width = "3%";
     txt.textContent = "Getting the photos…";
     const ids = [...new Set(S.placements.map(p => p.id))];
     needPdf().then(() => Promise.all(ids.map(loadFull).concat(window.PDFExport.prepare ? [window.PDFExport.prepare()] : []))).then(() => setTimeout(() => {
       try {
         const doc = buildPdf();
         bar.style.width = "100%"; txt.textContent = "Opening the preview…";
-        const fname = fileDate() + " " + safeFile(gardenName()) + ".pdf";
+        const fname = safeFile(gardenName()) + " guide " + fileDate() + ".pdf";
         openPreview(doc, fname);
         countGuide();
         setTimeout(() => busy.classList.remove("on"), 300);
-      } catch (err) { console.error(err); busy.classList.remove("on"); toast("Sorry, the PDF could not be made: " + err.message, 6000); }
-    }, 60)).catch(err => { console.error(err); busy.classList.remove("on"); toast("Sorry, the PDF could not be made: " + err.message, 6000); });
+      } catch (err) { console.error(err); busy.classList.remove("on"); toast("Sorry, the PDF guide could not be made this time. Your plan is safe. Please try again; if it keeps happening, use Save plan and reload the page.", 8000); }
+    }, 60)).catch(err => {
+      // the PDF maker is only fetched when it is first needed, so a dropped connection shows up here
+      console.warn(err); busy.classList.remove("on");
+      toast(/Couldn't load/.test((err && err.message) || "") ? "The PDF maker couldn't be fetched: you seem to be offline. Your plan is safe. Try Create PDF guide again when you're connected." : "Sorry, the PDF guide could not be made this time. Your plan is safe. Please try again.", 9000);
+    });
   });
   window.addEventListener("keydown", e => {
     if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
     if (window.Plan.isDrawing()) return;
     const k = e.key.toLowerCase();
+    if (Work.on) return;
     if ((e.ctrlKey || e.metaKey) && k === "z" && !e.shiftKey) { e.preventDefault(); undo(); return; }
     if ((e.ctrlKey || e.metaKey) && (k === "y" || (k === "z" && e.shiftKey))) { e.preventDefault(); redo(); return; }
     if (pathDraw && !/INPUT|SELECT|TEXTAREA/.test((e.target && e.target.tagName) || "")) { if (e.key === "Enter") { e.preventDefault(); finishPath(); return; } if (e.key === "Backspace") { e.preventDefault(); pathDraw.pts.pop(); renderPlan(); return; } }
+    if ((e.key === "Delete" || e.key === "Backspace") && stage !== "bed" && stage !== "arrange") return;
     if ((e.key === "Delete" || e.key === "Backspace") && objSel >= 0 && S.objects[objSel]) { e.preventDefault(); S.objects.splice(objSel, 1); objSel = -1; refresh(); return; }
     if ((e.key === "Delete" || e.key === "Backspace") && selAll().length) { e.preventDefault(); const dl = selAll().filter(i => !S.placements[i].lock); if (!dl.length) { toast("Locked plants cannot be removed. Unlock first."); return; } dl.sort((a, b) => b - a).forEach(i => S.placements.splice(i, 1)); clearSel(); refresh(); }
     // Esc is handled once, a step at a time (menu, then card or list, then painting/placing, then the selection)
   });
 
-  function init(fresh, example) {
-    normalizeExtras(); objSel = -1; objArmed = null; pathDraw = null; paint = null; renderPaintBar(); openSteps.clear();
+  function init(fresh) {
+    normalizeExtras(); objSel = -1; objArmed = null; pathDraw = null; paint = null; renderPaintBar(); openSteps.clear(); if (stage === "bed") openSteps.add("bed");
     bed = Geo.buildBed(S); attachExtras();
     // a saved garden: which plants fit follows the lights on its bed (older saves kept their own list)
     if (!fresh && sunActive()) { const have = sunInBed(); S.prefs.sun = ["full", "part", "shade"].filter(k => have.has(k)); }
-    if (fresh && example) {
-      // sunny plants first, then part shade, then shade (as the bed's sun zones run), each group in name order
-      const sunRank = p => ({ full: 0, part: 1, shade: 2 })[p.sun[0]];
-      const items = EXAMPLE_PLANTS.filter(([id]) => byId[id]).map(([id, n]) => ({ plant: byId[id], n })).sort((a, b) => sunRank(a.plant) - sunRank(b.plant));
-      relayout(false, items);
-    }
     armed = null; selIdx = -1; hoverId = null;
     document.querySelectorAll("#bloomFilter button").forEach(x => x.classList.toggle("on", x.dataset.f === S.bloomFilter));
     refreshBloomSort(); $("#q").value = S.filter.q || ""; refreshHeight(); refreshSun(); refreshLibSort(); refreshLibGroup();
@@ -2712,21 +3709,34 @@
       mag.style.left = (r.right - 24) + "px"; mag.style.top = (r.top + 4) + "px"; mag.classList.add("on");
     }
     function hideMag() { hideT = setTimeout(() => { mag.classList.remove("on"); cur = null; }, 120); }
-    function open(img) { openId(idOf(img.src), img.src); }
+    function open(img) {
+      // remember a button or link beside the photo, so closing has somewhere to put the keyboard back
+      const a = document.activeElement, row = img.closest(".pcard, .brow, .ocol, tr, .selcard, .sc-row, .modal");
+      lbBack = (!a || a === document.body) && row ? row.querySelector("a[href], button:not([disabled])") : null;
+      openId(idOf(img.src), img.src);
+    }
     function openId(id, src) {
       const p = byId[id]; if (!p) return;
       const big = lb.querySelector("img"); big.src = src || window.PHOTOS[id]; big.dataset.id = id; lb.querySelector("figcaption").textContent = p.name + " · " + p.latin;
       // every plant has its own page (plant.html?id=<id>): a More info button
       const more = lb.querySelector(".lbmore"), hasPage = (window.PLANT_PAGES || []).includes(id);
       more.hidden = !hasPage; if (hasPage) { more.href = "plant.html?id=" + encodeURIComponent(id); more.setAttribute("aria-label", "More info about " + p.name); }
+      big.alt = p.name;
+      if (!lb.classList.contains("on")) lbRelease = window.Dialog.hold(lb, { label: "Photo of " + p.name, initial: hasPage ? ".lbmore" : ".lbx" });
       lb.classList.add("on");
       loadFull(id).then(u => { if (u && big.dataset.id === id && lb.classList.contains("on")) big.src = u; });   // sharpen to the full photo
     }
-    function close() { lb.classList.remove("on"); }
+    let lbRelease = null, lbBack = null;
+    function close() {
+      lb.classList.remove("on"); if (lbRelease) { const r = lbRelease; lbRelease = null; r(); }
+      const a = document.activeElement, b = lbBack; lbBack = null;
+      if (b && document.contains(b) && (!a || a === document.body || lb.contains(a))) { try { b.focus({ preventScroll: true }); } catch (e) {} }
+    }
     document.addEventListener("mouseover", e => { if (zoomable(e.target)) showMag(e.target); else if (e.target !== mag && !mag.contains(e.target)) { if (cur) hideMag(); } });
     mag.addEventListener("mouseenter", () => clearTimeout(hideT)); mag.addEventListener("mouseleave", hideMag);
     mag.addEventListener("click", e => { e.stopPropagation(); if (cur) open(cur); });
-    document.addEventListener("click", e => { if (zoomable(e.target)) { e.stopPropagation(); e.preventDefault(); open(e.target); } }, true);
+    let pressed = null; document.addEventListener("pointerdown", e => { pressed = e.target; }, true);
+    document.addEventListener("click", e => { if (zoomable(e.target)) { const kb = e.detail === 0; if (!kb && pressed !== e.target) { e.stopPropagation(); e.preventDefault(); return; } e.stopPropagation(); e.preventDefault(); open(e.target); } }, true);
     // More info: remember where the planner was scrolled and which photo was open, so "Back to the planner" returns to the same spot
     const RET = "perennialBedPlanner.return";
     lb.querySelector(".lbmore").addEventListener("click", e => {
@@ -2754,40 +3764,16 @@
   const Tour = (function () {
     const NS = "http://www.w3.org/2000/svg";
     let on = false, idx = 0, raf = 0, veil, path, ring, coach;
-    const STEP_UNDER = { bed: "#bedPanel", objects: "#objCard", sun: "#sunCard" };
+    const tab = k => '#stages .stage[data-stage="' + k + '"]';
     const STEPS = [
-      { key: "name", title: "Name your garden", holes: [["#nameCard"]], example: true,
-        text: "Give your garden a name, like <i>Backyard Shade Garden</i>. It goes at the top of the planner and on your PDF guide. It's optional, so you can skip it.<br><br>Just looking around? Load the example garden to see a finished plan and skip the other steps.",
-        enter() { setTimeout(() => { const i = $("#gName"); if (i) i.focus(); }, 350); } },
-      { key: "kind", title: "What kind of garden?", holes: [["#prefCard"]],
-        text: "Choose Michigan natives, garden favorites or both, and which kinds of plants you like. The counter shows how many plants match." },
-      { key: "avoid", title: "Plants to watch out for", holes: [["#avoidCard"]],
-        text: "Leave out plants that are toxic to pets or people, that deer eat, that need winter care here, that can escape the garden, or that bother ragweed allergies. Or include them: they're marked with an icon so you know." },
-      { key: "bed", title: "Your bed", holes: [["#bedPanel"], ["#planWrap"]],
-        text: "Pick a shape: a rectangle, a round island, or draw your own. Then set the size with <b>−</b> and <b>+</b>. The bed plan beside it changes as you go." },
-      { key: "objects", title: "Add objects", holes: [["#objCard"], ["#planWrap"]],
-        text: "Add anything that's in the bed or going into it: a path, stepping stones, rocks, a birdbath, shrubs, a hedge or trees. Plants are then laid out around them. Click one, then click the bed. Drag it to move it, and drag the white dots to resize. Nothing to add? Just click Next." },
-      // the sun step has two parts: pick the bed's main light (only the step is lit), then paint on the plan
-      { key: "sun", title: "How much sun?", holes: [["#sunCard"]], primary: 0, text: "",
-        part(n) {
-          this.at = n;
-          this.holes = n ? [["#planWrap"], ["#sunCard"]] : [["#sunCard"]];
-          this.text = n ? "Paint the spots that get different light from the rest of the bed: pick a light on the palette above the plan and drag across the bed. Press <b>Next</b> when it looks right."
-            : "Pick the light <b>most</b> of your bed gets: count direct sun on the bed over a summer day. Then press <b>Next</b>.";
-        },
-        before() { this.part(S.sunBase && !needSunAsk() ? 1 : 0); },
-        enter() { if (this.at && !paint) togglePaint(true); },
-        next() {
-          if (this.at) return true;
-          if (needBase()) return false;
-          this.part(1); const p = coach.querySelector("p"); if (p) p.innerHTML = this.text;
-          $("#planWrap").scrollIntoView({ behavior: "smooth", block: "center" });
-          if (needSunAsk()) sunLesson(); else if (!paint) togglePaint(true);
-          return false;
-        },
-        leave(fwd) { if (paint) { paint = null; renderPaintBar(); renderPlan(); } if (fwd) syncSunPrefs(); } },
-      { key: "plants", title: "Pick your plants", holes: [["#libCard"]], last: true,
-        text: "Click <b>+ Add</b> on any plant and it's placed in the bed for you. Or let the planner choose: <b>Suggest a planting</b> picks plants that suit each part of the bed and go well together." }
+      { stage: "plants", title: "Plants: pick what you love", holes: () => [[tab("plants")], ["#pickCard"], ["#plantsCol"]],
+        text: "Click any photo to pick that plant. Click it again to let it go. You don't need to count: the planner works out how many will fit.<br><br><b>What kind of garden?</b> and <b>Plants to watch out for</b> " + (FLOAT() ? "on the left" : "above the photos") + " narrow the photos down, for example to Michigan natives, or without plants that are toxic to pets." },
+      { stage: "bed", title: "Bed: shape, size and sun", holes: () => [[tab("bed")], ["#bedCol"], ["#planCard"]],
+        text: "Pick the shape closest to your bed and drag the round dots on the plan to size it. Then say how much sun it gets, and add what's already there: a path, a birdbath, a tree. Plants only go where the light suits them." },
+      { stage: "arrange", title: "Arrange: place your plants", holes: () => [[tab("arrange")], ["#planCard"], ["#libCard"]],
+        text: "Press <b>Suggest a planting</b> and the planner fills the bed, starting with your picks. Each plant is drawn at its full grown size. Click a plant to see what it is, swap it or remove it. Drag it to move it. A gold tag shows up when something is worth a second look.<br><br>Under the bed plan, the <b>Garden Timeline</b> shows what blooms when, and <b>Height and spacing</b> shows how tall everything grows." },
+      { stage: "finish", title: "Finish: print your guide", holes: () => [[tab("finish")], ["#finishCard"], ["#shopCard"]], last: true,
+        text: "See what to buy. <b>Create PDF guide</b> makes a guide to print and take outside. <b>Save plan</b> keeps a copy as a file.<br><br>You can go to any stage at any time. Nothing is locked." }
     ];
     function build() {
       veil = document.createElementNS(NS, "svg"); veil.id = "tourVeil"; veil.setAttribute("aria-hidden", "true");
@@ -2813,8 +3799,8 @@
     function frame() {
       if (!on) return;
       const st = STEPS[idx], W = innerWidth, H = innerHeight;
-      const rects = st.holes.map(rectOf);
-      const holes = rects.filter(Boolean).map(r => rr(r, Math.min(12, (r.r - r.l) / 2, (r.b - r.t) / 2)));
+      const rects = st.holes().map(rectOf);
+      const holes = rects.filter(Boolean).map(r => rr(r, Math.min(3, (r.r - r.l) / 2, (r.b - r.t) / 2)));
       veil.setAttribute("viewBox", `0 0 ${W} ${H}`); veil.setAttribute("width", W); veil.setAttribute("height", H);
       path.setAttribute("d", `M0 0H${W}V${H}H0Z` + holes.join(""));
       ring.setAttribute("d", holes.join(""));
@@ -2823,14 +3809,8 @@
     }
     // the coach card sits beside the main hole, on whichever side has room and doesn't cover another hole
     function place(r, all, st) {
-      // steps that open in the left column: the box goes right under the step, in that column
-      const side = st && STEP_UNDER[st.key] && document.querySelector("#sideStep " + STEP_UNDER[st.key]);
-      if (side && innerWidth >= 640) {
-        const sr = side.getBoundingClientRect(), cw = coach.offsetWidth, ch = coach.offsetHeight, y = sr.bottom + 12;
-        if (y + ch <= innerHeight - 10 && sr.bottom > 0) { coach.style.left = Math.round(Math.max(10, sr.left + (sr.width - cw) / 2)) + "px"; coach.style.top = Math.round(y) + "px"; return; }
-      }
       if (innerWidth < 640) { coach.style.left = "10px"; coach.style.top = Math.round(innerHeight - coach.offsetHeight - 10) + "px"; return; }   // phone: along the bottom
-      const cw = coach.offsetWidth, ch = coach.offsetHeight, W = innerWidth, H = innerHeight, g = 14, top0 = ($(".top") ? $(".top").getBoundingClientRect().bottom : 0) + 8;
+      const cw = coach.offsetWidth, ch = coach.offsetHeight, W = innerWidth, H = innerHeight, g = 14, top0 = Math.max(8, ($(".top") ? $(".top").getBoundingClientRect().bottom : 0) + 8);   // (never above the top of the window, even when the header has scrolled away)
       const clampY = y => Math.max(top0, Math.min(H - ch - 10, y)), clampX = x => Math.max(10, Math.min(W - cw - 10, x));
       let pos = null;
       if (r) {
@@ -2841,110 +3821,213 @@
       if (!pos) pos = [W - cw - 18, H - ch - 18];   // no room beside it: bottom right corner
       coach.style.left = Math.round(pos[0]) + "px"; coach.style.top = Math.round(pos[1]) + "px";
     }
+    let home = "arrange";
     function show() {
       const st = STEPS[idx];
-      if (st.before) st.before();
-      coach.innerHTML = `<div class="tc-kick">${st.last ? "Your plants" : "Step " + (idx + 1) + " of " + (STEPS.length - 1)}<span class="tc-dots">${STEPS.map((_, i) => `<i class="${i === idx ? "on" : i < idx ? "done" : ""}"></i>`).join("")}</span></div><h3>${st.title}</h3><p>${st.text}</p><div class="tc-acts"></div><button type="button" class="tc-skip">Skip the tour</button>`;
+      if (stage !== st.stage) goStage(st.stage, { replace: true });
+      coach.innerHTML = `<div class="tc-kick">Guided tour<span class="tc-dots">${STEPS.map((_, i) => `<i class="${i === idx ? "on" : i < idx ? "done" : ""}"></i>`).join("")}</span></div><h3>${st.title}</h3><p>${tapWords(st.text)}</p><div class="tc-acts"></div>${st.last ? "" : '<button type="button" class="tc-skip">Close the tour</button>'}`;
       const acts = coach.querySelector(".tc-acts");
       const b = (t, cls, fn) => { const x = document.createElement("button"); x.type = "button"; x.className = "btn " + cls; x.textContent = t; x.onclick = fn; acts.appendChild(x); return x; };
       if (idx > 0) b("Back", "small tc-back", () => go(idx - 1));
-      if (st.example) b("Load the example", "small", () => loadExample());
       if (st.last) {
-        b("Suggest a planting", "small", () => { end(true); suggestClicked(); });
-        b("I'll pick my own", "primary small", () => end(true));   // the highlighted choice
-      } else b("Next", "primary small tc-next", () => { if (!st.next || st.next()) go(idx + 1); });
-      coach.querySelector(".tc-skip").onclick = () => end(false);
-      // bring the step into view
-      const first = document.querySelector(st.holes[st.primary || 0][0]);
-      const phone = innerWidth < 640;
-      if (first) first.scrollIntoView({ behavior: "smooth", block: phone ? "start" : first.closest(".left") ? "nearest" : "center" });
-      if (!phone && st.holes.some(h => h[0] === "#planWrap" || h[0] === "#planCard") && !st.holes.every(h => /plan/.test(h[0]))) {
-        const sideEl = document.querySelector(st.holes.find(h => !/plan/.test(h[0]))[0]); if (sideEl) sideEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      }
-      if (S.done && S.done[st.key]) openStep(st.key);
-      if (st.enter) st.enter();
+        if (!S.placements.length && !S.objects.length) b("See an example garden", "small", () => loadExample());
+        b("Done", "primary small tc-next", () => end(true));
+      } else b("Next", "primary small tc-next", () => go(idx + 1));
+      const sk = coach.querySelector(".tc-skip"); if (sk) sk.onclick = () => end(false);
+      const nx = coach.querySelector(".tc-next"); if (nx) nx.focus({ preventScroll: true });
     }
-    // Next folds the step just finished down to its summary; Back opens the earlier step again
-    function go(n) {
-      const st = STEPS[idx];
-      if (n > idx && STEPS_UI[st.key] && !completeStep(st.key)) return;
-      if (st.leave) st.leave(n > idx);
-      idx = Math.max(0, Math.min(STEPS.length - 1, n)); show();
-    }
+    function go(n) { idx = Math.max(0, Math.min(STEPS.length - 1, n)); show(); }
     function start() {
       if (!veil) build();
-      closePlantMenu(); closeAddCard(); if (paint) { paint = null; renderPaintBar(); }
-      armed = null; objArmed = null; pathDraw = null; deselect();
+      home = S.placements.length || S.objects.length ? stage : "plants";
       scrollTo({ top: 0 }); const lc = $(".left"); if (lc) lc.scrollTop = 0;
       on = true; idx = 0; document.body.classList.add("touring"); veil.style.display = coach.style.display = "";
       show(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
     }
     function end(done) {
       if (!on) return;
-      const st = STEPS[idx]; if (st.leave) st.leave(false);
       on = false; cancelAnimationFrame(raf); document.body.classList.remove("touring");
       veil.style.display = coach.style.display = "none";
       if (done === "quiet") return;
       window.Stats && Stats.use(done ? "tour-done" : "tour-skip");
-      if (!done) {   // skipped: the steps not done yet count as done, as if Done was pressed on each without changing anything
-        const left = Object.keys(STEPS_UI).filter(k => !(S.done && S.done[k]));
-        left.forEach(k => completeStep(k, false));
-        if (left.length) { toast("Tour skipped. The steps are set to the usual choices; click any step to change it.", 4500); return; }
-      }
-      toast(done ? "You're all set. Click Guided tour at the top any time to see these steps again." : "Tour closed. Click Guided tour at the top any time to start it again.", 4000);
+      goStage(home, { replace: true }); syncEmptyBed();
+      const t = document.querySelector("#stages .stage.on"); if (t) t.focus({ preventScroll: true });
+      toast(done ? "That's the tour. Guided tour at the top plays it again." : "Tour closed. Guided tour at the top starts it again.", 4000);
     }
-    // Enter in the name box moves on; Esc closes the tour once nothing else is open
+    // Esc closes the tour once nothing else is open
     document.addEventListener("keydown", e => {
-      if (!on || window.Lesson.on) return;
-      if (e.key === "Enter" && e.target && e.target.id === "gName") { e.preventDefault(); e.target.blur(); go(idx + 1); return; }
-      if (e.key !== "Escape") return;
+      if (!on || window.Lesson.on || e.key !== "Escape") return;
       if (document.getElementById("modalOverlay") || document.getElementById("prefAsk") || document.getElementById("plantMenu") || !$("#addCard").hidden || paint || window.Plan.isDrawing() || document.querySelector(".lightbox.on")) return;
       end(false);
     });
     return { start, end, get on() { return on; } };
   })();
   $("#btnTour").addEventListener("click", () => Tour.start());
+  // ---------- narrow screens: the Plants list comes after the bed plan in the page itself, not only on screen ----------
+  // (so the Tab key and screen readers meet things in the order they are seen; on a computer it stays in the left column)
+  (function () {
+    const lib = $("#libCard"), left = $(".left"), plan = $("#planCard"); if (!lib || !left || !plan || !window.matchMedia) return;
+    const mq = matchMedia("(max-width: 899px)");
+    function place() {
+      const want = mq.matches ? plan.parentElement : left; if (lib.parentElement === want) return;
+      const a = document.activeElement, had = !!a && lib.contains(a), box = $("#lib"), st = box ? box.scrollTop : 0;
+      if (mq.matches) plan.after(lib); else left.appendChild(lib);
+      if (box) box.scrollTop = st; if (had) { try { a.focus({ preventScroll: true }); } catch (e) {} }
+    }
+    place(); if (mq.addEventListener) mq.addEventListener("change", place); else if (mq.addListener) mq.addListener(place);
+  })();
+  // ---------- phones: the top bar's buttons fold into one Menu button ----------
+  (function () {
+    const btn = $("#btnMenu"), top = $(".top"); if (!btn || !top) return;
+    const set = on => { top.classList.toggle("menu-open", on); btn.setAttribute("aria-expanded", on ? "true" : "false"); };
+    btn.addEventListener("click", e => { e.stopPropagation(); set(!top.classList.contains("menu-open")); });
+    document.addEventListener("click", e => { if (!top.classList.contains("menu-open")) return; if (e.target.closest("#topActions") && e.target.closest(".filebtn")) return; set(false); });
+    $("#fileOpen").addEventListener("change", () => set(false));
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && top.classList.contains("menu-open")) { set(false); btn.focus(); } });
+  })();
+  // ---------- narrow screens: when the bed plan has scrolled off the top, one button brings it back ----------
+  (function () {
+    const pill = document.createElement("button"); pill.type = "button"; pill.id = "planPill"; pill.hidden = true;
+    document.body.appendChild(pill);
+    let shownN = -1, t = 0;
+    function upd() {
+      const w = $("#planWrap"); if (!w) return;
+      const busy = Tour.on || window.Lesson.on || document.getElementById("welcome") || document.getElementById("modalOverlay") || !$("#pvw").hidden;
+      const show = !FLOAT() && !busy && !!w.offsetParent && w.getBoundingClientRect().bottom < 60;
+      const n = S.placements.filter(p => !p.c).length;
+      if (show && (pill.hidden || n !== shownN)) { shownN = n; pill.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></svg><b>See the bed plan</b>' + (n ? "<span>" + n + (n === 1 ? " plant" : " plants") + "</span>" : ""); }
+      pill.hidden = !show;
+    }
+    const later = () => { clearTimeout(t); t = setTimeout(upd, 60); };
+    addEventListener("scroll", later, { passive: true }); addEventListener("resize", later);
+    new MutationObserver(later).observe($("#stats"), { childList: true, subtree: true, characterData: true });
+    pill.addEventListener("click", () => { const pc = $("#planCard"); pc.scrollIntoView({ behavior: SMOOTH(), block: "start" }); });
+    pill.addEventListener("animationend", () => pill.classList.remove("bump"));
+  })();
+  if (TOUCH) {
+    const p = document.querySelector("#emptyBed p"); if (p) p.textContent = "Tap any plant in the Plants list to add it, or let the planner fill the bed for you.";
+    // the lines under the card titles: "tap" for "click", and nothing about Ctrl-click (there is no Ctrl key)
+    document.querySelectorAll("#bloomCard .lede, #orderCard .lede").forEach(el => { el.textContent = tapWords(el.textContent.replace(/; Ctrl-click to highlight several/g, "")); });
+  }
   const saved = load();
   // a plant whose folder has been deleted is taken out of the saved garden; the rest of the garden stays
   const gone = saved && Array.isArray(saved.placements) ? [...new Set(saved.placements.filter(p => !byId[p.id]).map(p => p.id))] : [];
   if (saved && gone.length) saved.placements = saved.placements.filter(p => byId[p.id]);
   if (saved && saved.placements && saved.shape) { S = Object.assign(freshState(), saved); S.prefs = Object.assign(freshState().prefs, saved.prefs || {}); S.waiting = cleanWaiting(S.waiting); migratePrefs(saved.prefs); init(false); if (gone.length) { save(); toast(gone.length === 1 ? "One plant in your garden is no longer on the site, so it was taken out." : gone.length + " plants in your garden are no longer on the site, so they were taken out.", 5000); } }
-  else { S = freshState(); init(true); welcome(); }
-  if (saved && welcomeOpen()) welcome();   // the card was still open when the page was left (a Help link, then Back): show it again
+  else { S = freshState(); init(true); }
+  const firstVisit = !(saved && saved.placements && saved.shape);
   // remembers that the welcome card is open until one of its choices is picked
   function welcomeOpen(v) { try { if (v === undefined) return localStorage.getItem("pbp.welcomeOpen") === "1"; if (v) localStorage.setItem("pbp.welcomeOpen", "1"); else localStorage.removeItem("pbp.welcomeOpen"); } catch (e) { return false; } }
-  // First visit, and after Start over: a welcome card that says what the site is for, then the tour, the example garden, or a look around
+  // ---------- My picks ----------
+  // Plants you like, kept with the garden (S.picks: plant ids, in the order picked). Suggest a planting uses them first.
+  function togglePick(id, on) {
+    if (!byId[id]) return;
+    S.picks = (S.picks || []).filter(x => byId[x]); const i = S.picks.indexOf(id), want = on === undefined ? i < 0 : on;
+    if (want && i < 0) S.picks.push(id); else if (!want && i >= 0) S.picks.splice(i, 1); else return;
+    const a0 = document.activeElement, inList = a0 && a0.classList && a0.classList.contains("pc-heart") && a0.closest(".pcard");
+    renderLibrary(); syncSuggestBtn(); syncEmptyBed(); renderStages(); save();
+    if (inList) { const b = document.querySelector('#lib .pcard[data-id="' + id + '"] .pc-heart') || $("#pickOpen"); if (b) b.focus({ preventScroll: true }); }
+    if (pickerEl) pickerSync(id);
+  }
+  // The photo picker: every plant as a small print, a heart on each, four simple filters, and a tray of what is picked.
+  let pickerEl = null, pickerOpts = null;
+  const pf = { sun: "", color: "", season: "", height: "", q: "" };
+  const PK_SEASON = { spring: [3, 4, 5], summer: [6, 7, 8], fall: [9, 10, 11] };
+  const kindOk = p => { const pr = S.prefs, keep = pr.sun; pr.sun = ["full", "part", "shade"]; const r = matchesPrefs(p); pr.sun = keep; return r; };   // the garden choices, but any light
+  const pickerList = () => PL.filter(p => {
+    if (!kindOk(p) && !isPick(p.id)) return false;
+    if (pf.sun && !p.sun.includes(pf.sun)) return false;
+    if (pf.color && !(p.colors || []).includes(pf.color)) return false;
+    if (pf.season && !(p.bloom && PK_SEASON[pf.season].some(m => Math.min(p.bloom[1], m + 1) - Math.max(p.bloom[0], m) >= 0.35))) return false;
+    const h = Geo.hMean(p);
+    if (pf.height === "low" && !(p.hHi < 12)) return false;
+    if (pf.height === "mid" && !(h >= 12 && h <= 30)) return false;
+    if (pf.height === "tall" && !(p.hHi >= 30)) return false;
+    if (pf.q) { const q = pf.q.toLowerCase(); if (!(p.name + " " + p.latin + " " + p.color + " " + (p.colors || []).join(" ")).toLowerCase().includes(q)) return false; }
+    return true;
+  }).sort((x, y) => x.name.localeCompare(y.name));
+  function pickerGrid() {
+    const g = pickerEl.querySelector(".pk-grid"), list = pickerList(), any = pf.sun || pf.color || pf.season || pf.height || pf.q;
+    pickerEl.querySelector(".pk-n").textContent = list.length + (list.length === 1 ? " plant" : " plants");
+    pickerEl.querySelector(".pk-clear").hidden = !any;
+    g.innerHTML = list.length ? list.map(p => '<button type="button" class="pk-card' + (isPick(p.id) ? " on" : "") + '" data-id="' + p.id + '" aria-pressed="' + (isPick(p.id) ? "true" : "false") + '"><span class="pk-ph"><img src="' + imgSrc(p.id) + '" alt="" loading="lazy" decoding="async" width="160" height="120"><span class="heart pk-heart">' + HEART + '</span></span><b>' + esc(p.name) + '</b><small>' + esc(tallWords(p)) + ' · ' + esc(bloomWords(p)) + '</small><small class="pk-sun">' + esc(likesWords(p)) + '</small></button>').join("")
+      : '<p class="pk-none">No plants match all of those. Take one filter off to see more.</p>';
+  }
+  function pickerFilters() {
+    const set = (k, v) => { pf[k] = pf[k] === v ? "" : v; pickerFilters(); pickerGrid(); };
+    const grp = (k, opts) => { const box = pickerEl.querySelector('.pk-opts[data-k="' + k + '"]'); box.innerHTML = ""; opts.forEach(([v, t, hex]) => { const b = document.createElement("button"); b.type = "button"; b.className = (hex ? "pk-dot" : "pk-opt") + (pf[k] === v ? " on" : ""); b.setAttribute("aria-pressed", pf[k] === v ? "true" : "false"); if (hex) { b.style.background = hex; b.setAttribute("aria-label", t); b.title = t; } else b.textContent = t; b.onclick = () => { set(k, v); const again = pickerEl.querySelectorAll('.pk-opts[data-k="' + k + '"] button')[opts.findIndex(o => o[0] === v)]; if (again) again.focus({ preventScroll: true }); }; box.appendChild(b); }); };
+    grp("sun", [["full", "Full sun"], ["part", "Part shade"], ["shade", "Shade"]]);
+    grp("color", COLORS.map(c => [c[0], c[1].replace(/:.*/, ""), c[2]]));
+    grp("season", [["spring", "Spring"], ["summer", "Summer"], ["fall", "Fall"]]);
+    grp("height", [["low", "Short"], ["mid", "Medium"], ["tall", "Tall"]]);
+  }
+  function pickerTray() {
+    const ids = (S.picks || []).filter(id => byId[id]), box = pickerEl.querySelector(".pk-thumbs"), max = innerWidth < 600 ? 4 : 9;
+    box.innerHTML = ids.slice(-max).map(id => '<button type="button" class="pk-thumb" data-id="' + id + '" title="Take ' + esc(byId[id].name) + ' out of My picks" aria-label="Take ' + esc(byId[id].name) + ' out of My picks"><img src="' + imgSrc(id) + '" alt="" width="44" height="44"></button>').join("") + (ids.length > max ? '<span class="pk-moren">+' + (ids.length - max) + '</span>' : "");
+    pickerEl.querySelector(".pk-count").innerHTML = ids.length ? "<b>" + ids.length + "</b> picked" : "Nothing picked yet";
+  }
+  function pickerSync(id) {
+    const c = pickerEl.querySelector('.pk-card[data-id="' + id + '"]'); if (c) { c.classList.toggle("on", isPick(id)); c.setAttribute("aria-pressed", isPick(id) ? "true" : "false"); }
+    pickerTray();
+  }
+  // The photos are the Plants stage: they sit in the page (#pickCard), with the count and "Next: my bed" along the bottom.
+  function mountPicker() {
+    const ov = $("#pickCard"); if (!ov || pickerEl) return; pickerEl = ov;
+    ov.innerHTML = '<header class="pk-head"><h2 id="pkTitle">Plants I love</h2><p class="lede">' + (TOUCH ? "Tap" : "Click") + ' any plant you like. You don\'t need a bed yet, and you don\'t need to count: the planner works out how many of each will fit, and fills in the rest.</p></header>' +
+      '<div class="pk-filters"><div class="pk-f"><span class="nx-label">Sun</span><div class="pk-opts" data-k="sun"></div></div><div class="pk-f"><span class="nx-label">Color</span><div class="pk-opts" data-k="color"></div></div><div class="pk-f"><span class="nx-label">Blooms in</span><div class="pk-opts" data-k="season"></div></div><div class="pk-f"><span class="nx-label">Height</span><div class="pk-opts" data-k="height"></div></div>' +
+      '<div class="pk-f pk-find"><label class="nx-label" for="pkQ">Find</label><input type="search" id="pkQ" placeholder="Name or color" autocomplete="off"></div><div class="pk-f pk-meta"><span class="pk-n" role="status"></span><button type="button" class="whybtn pk-clear" hidden>Show all</button></div></div>' +
+      '<div class="pk-grid"></div>' +
+      '<footer class="pk-tray"><div class="pk-thumbs"></div><span class="pk-count" role="status"></span><button type="button" class="btn primary" id="pkDone">Next: my bed</button></footer>';
+    ov.querySelector("#pkDone").onclick = () => { const n = (S.picks || []).length; if (n) S.filter.tab = "picks"; save(); goStage("bed", { focus: true }); toast(n ? n + " pick" + (n === 1 ? "" : "s") + " saved. Now tell the planner about your bed." : "No picks yet. That's fine: the planner can choose plants for you. Now tell it about your bed.", 5000); };
+    ov.querySelector(".pk-clear").onclick = () => { pf.sun = pf.color = pf.season = pf.height = pf.q = ""; ov.querySelector("#pkQ").value = ""; pickerFilters(); pickerGrid(); ov.querySelector("#pkQ").focus({ preventScroll: true }); };
+    let qT; ov.querySelector("#pkQ").value = pf.q; ov.querySelector("#pkQ").addEventListener("input", e => { clearTimeout(qT); qT = setTimeout(() => { pf.q = e.target.value.trim(); pickerGrid(); }, 150); });
+    ov.querySelector(".pk-grid").addEventListener("click", e => { const c = e.target.closest(".pk-card"); if (c) togglePick(c.dataset.id); });
+    ov.querySelector(".pk-thumbs").addEventListener("click", e => { const c = e.target.closest(".pk-thumb"); if (c) { togglePick(c.dataset.id, false); const nx = ov.querySelector(".pk-thumb") || ov.querySelector("#pkDone"); nx.focus({ preventScroll: true }); } });
+    pickerRefresh();
+  }
+  function pickerRefresh() { if (!pickerEl) return; pickerFilters(); pickerGrid(); pickerTray(); }
+  function openPicker() { goStage("plants", { focus: true }); }
+  // First visit, and after Start over: the start screen. Two ways in (plants first, or the bed first), an example, the tour.
   function welcome() {
     const pics = ["coneflower", "bluebells", "astilbe", "rudbeckia", "columbine"].filter(id => byId[id]);
     const ov = document.createElement("div"); ov.id = "welcome"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-modal", "true"); ov.setAttribute("aria-labelledby", "wcTitle");
-    const icon = {
-      bed: '<svg viewBox="0 0 40 40"><path d="M5 30 C5 14 14 8 22 9 C31 10 35 18 35 26 L35 30 Z" fill="#E6D9BE" stroke="#8C6B4A" stroke-width="2"/><path d="M5 30 H35" stroke="#5E8F4E" stroke-width="3"/><circle cx="28" cy="13" r="4" fill="#F2C40C"/></svg>',
-      plants: '<svg viewBox="0 0 40 40"><circle cx="13" cy="25" r="8" fill="#E58BB5" stroke="#fff" stroke-width="2"/><circle cx="27" cy="23" r="9" fill="#8E5BB5" stroke="#fff" stroke-width="2"/><circle cx="20" cy="12" r="7" fill="#F2C94C" stroke="#fff" stroke-width="2"/></svg>',
-      guide: '<svg viewBox="0 0 40 40"><rect x="9" y="5" width="22" height="30" rx="2" fill="#fff" stroke="#3F6B3A" stroke-width="2"/><path d="M13 12h14M13 17h14M13 22h9" stroke="#6F7667" stroke-width="2"/><circle cx="25" cy="28" r="3" fill="#5E8F4E"/></svg>'
-    };
-    ov.innerHTML = `<div class="wc-card">
-      <div class="wc-pics">${pics.map(id => `<img src="data/plants/${id}/preview.jpg" alt="">`).join("")}</div>
-      <div class="wc-body">
-        <h1 id="wcTitle">Plan a perennial bed for Southern Michigan</h1>
-        <p class="wc-lede">Draw your bed, pick plants that grow here, and print a guide to take outside.</p>
-        <ol class="wc-steps">
-          <li>${icon.bed}<b>Draw your bed</b><span>Its shape, its size, and how much sun it gets.</span></li>
-          <li>${icon.plants}<b>Pick your plants</b><span>${PLANTS.length} Michigan natives and garden favorites, set out for you at their full grown size.</span></li>
-          <li>${icon.guide}<b>Print your guide</b><span>A shopping list, a planting plan, and care through the year.</span></li>
-        </ol>
-        <div class="wc-btns"><button type="button" class="btn primary" id="wcTour">Start the guided tour</button><button type="button" class="btn" id="wcEx">See an example garden</button></div>
-        <button type="button" class="wc-skip" id="wcOwn">I'll look around on my own</button>
-        <p class="wc-foot">Free, no account, and nothing about you is collected. <a href="help.html#feedback">Send feedback</a> · <a href="help.html#privacy">Privacy</a></p>
-      </div></div>`;
+    const love = pics.slice(0, 3).map((id, i) => '<img class="wc-print wc-print' + i + '" src="data/plants/' + id + '/preview.jpg" alt="" width="96" height="72">').join("");
+    const bedPic = '<svg viewBox="0 0 120 72" aria-hidden="true"><rect x="1" y="1" width="118" height="70" fill="' + Theme.white + '" stroke="' + Theme.ink + '" stroke-width="1"/><g stroke="' + Theme.ink + '" stroke-opacity=".14" stroke-width="1">' + [16, 31, 46, 61, 76, 91, 106].map(x => '<path d="M' + x + ' 1v70"/>').join("") + [16, 31, 46, 61].map(y => '<path d="M1 ' + y + 'h118"/>').join("") + '</g><path d="M16 56V28c0-8 8-12 22-12h44c14 0 22 4 22 12v28z" fill="' + Theme.soil + '" stroke="' + Theme.bark + '" stroke-width="2"/><path d="M16 56h88" stroke="' + Theme.leaf + '" stroke-width="3"/><path d="M16 64h88M16 61v6M104 61v6" stroke="' + Theme.ink + '" stroke-width="1.2" fill="none"/><circle cx="104" cy="16" r="5" fill="' + Theme.white + '" stroke="' + Theme.forest + '" stroke-width="2.5"/></svg>';
+    ov.innerHTML = '<div class="wc-card wc-start"><div class="wc-body">' +
+      '<p class="nx-label wc-over">Southern Michigan · zone 6B</p><h2 id="wcTitle">Plan a perennial bed</h2>' +
+      '<p class="wc-lede">See your plants set out at their full grown size, then print a guide to take outside. Where would you like to begin?</p>' +
+      '<div class="wc-choices">' +
+      '<button type="button" class="wc-choice" id="wcLove"><span class="wc-art wc-prints">' + love + '</span><b>Start with plants I love</b><span class="wc-sub">Look through the photos and pick your favorites. The planner builds a bed around them.</span></button>' +
+      '<button type="button" class="wc-choice" id="wcBed"><span class="wc-art">' + bedPic + '</span><b>Start with my bed</b><span class="wc-sub">Set its shape, size and sun. The planner suggests plants that fit.</span></button>' +
+      '</div>' +
+      '<div class="wc-btns"><button type="button" class="btn" id="wcEx">See an example</button></div>' +
+      '<p class="wc-more"><button type="button" class="wc-skip" id="wcTour">Take the guided tour</button><button type="button" class="wc-skip" id="wcOpen">Open a saved plan</button><button type="button" class="wc-skip" id="wcOwn">Just look around</button></p>' +
+      (window.FitNote && FitNote.line() ? '<p class="wc-fit">' + FitNote.line() + '</p>' : "") +
+      '<p class="wc-foot">' + PLANTS.length + ' Michigan natives and garden favorites. Free, no account, and nothing about you is collected. <a href="help.html#feedback">Send feedback</a> · <a href="help.html#privacy">Privacy</a></p>' +
+      '</div></div>';
     document.body.appendChild(ov); document.body.classList.add("welcoming"); welcomeOpen(true);
-    const close = then => { welcomeOpen(false); ov.remove(); document.body.classList.remove("welcoming"); removeEventListener("keydown", onKey, true); then && then(); };
+    renderSteps();
+    const release = window.Dialog.hold(ov.querySelector(".wc-card"), { labelledby: "wcTitle", initial: "#wcLove" });
+    ov.removeAttribute("role"); ov.removeAttribute("aria-modal"); ov.removeAttribute("aria-labelledby");   // the card itself is the dialog
+    const close = then => { welcomeOpen(false); ov.remove(); document.body.classList.remove("welcoming"); removeEventListener("keydown", onKey, true); release(); if (then) then(); else { const a = document.activeElement, t = document.querySelector("#stages .stage.on"); if (t && (!a || a === document.body)) t.focus({ preventScroll: true }); } };
     const onKey = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
     addEventListener("keydown", onKey, true);
     ov.querySelector("#wcTour").onclick = () => close(() => Tour.start());
     ov.querySelector("#wcEx").onclick = () => close(loadExample);
     ov.querySelector("#wcOwn").onclick = () => close();
+    ov.querySelector("#wcOpen").onclick = () => $("#fileOpen").click();   // the start screen stays until a plan really opens (the file window can be cancelled)
+    ov.querySelector("#wcBed").onclick = () => close(() => goStage("bed", { focus: true }));
+    ov.querySelector("#wcLove").onclick = () => close(() => goStage("plants", { focus: true }));
     ov.addEventListener("click", e => { if (e.target === ov) close(); });
-    setTimeout(() => ov.querySelector("#wcTour").focus(), 50);
   }
-  window.__app = { get S() { return S; }, get bed() { return bed; } };
+  // Where a visit starts. A first visit: the start screen, with the Plants stage behind it. Someone with a garden: Arrange,
+  // or the stage they were on if they only stepped away (a plant's page, the Help page, a reload).
+  mountPicker();
+  { let s = "plants";
+    if (!firstVisit) { const h = location.hash.slice(1); let last = ""; try { last = sessionStorage.getItem("pbp.stage") || ""; } catch (e) { /* private mode */ } s = STAGES.includes(h) ? h : STAGES.includes(last) ? last : "arrange"; }
+    goStage(s, { replace: true });
+    if (firstVisit || welcomeOpen()) welcome(); }   // (the card was still open when the page was left for a Help link: show it again)
+  window.__app = { get S() { return S; }, get bed() { return bed; }, get workLog() { return Work.log; }, get stage() { return stage; }, goStage };
+  document.body.classList.remove("loading");   // the planner has drawn itself: show it (until now the page held its place, so nothing jumps)
+  try { localStorage.setItem("pbp.probe", "1"); localStorage.removeItem("pbp.probe"); } catch (e) { storageBlocked(); }
 })();

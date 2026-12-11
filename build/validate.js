@@ -76,7 +76,7 @@ function validate(plants, readErrors) {
     if (extraFiles.length) Wn(`its folder has files the site doesn't use: ${extraFiles.join(", ")}`);
     for (const k of Object.keys(d)) if (!TOP.includes(k)) E(`unknown field '${k}' (allowed: ${TOP.join(", ")})`);
     for (const k of TOP) if (!(k in d) && !OPTIONAL_TOP.includes(k)) E(`missing '${k}'`);
-    if ("example" in d && !(Number.isInteger(d.example) && d.example >= 1 && d.example <= 10)) E("'example' is how many go in the example garden: a whole number from 1 to 10 (or left out)");
+    if ("example" in d && !(Number.isInteger(d.example) && d.example >= 1 && d.example <= 10)) E("'example' is no longer used (the example garden is in site/example-garden.js); if kept, it must be a whole number from 1 to 10");
     const f = d.facts || {}, ph = d.photo || {}, st = d.status || {}, ca = d.care || {}, co = d.companions;
 
     // ---- facts ----

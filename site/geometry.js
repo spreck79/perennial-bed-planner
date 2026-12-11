@@ -161,7 +161,8 @@
   function buildBed(state) {
     const sh = SHAPES[state.shape] || SHAPES.rect;
     const p = {};
-    sh.params.forEach(d => { p[d.k] = (state.dims && state.dims[d.k] != null) ? +state.dims[d.k] : d.def; });
+    // sizes stay inside each shape's own limits, wherever they came from (a plan file can say anything)
+    sh.params.forEach(d => { const v = (state.dims && state.dims[d.k] != null) ? +state.dims[d.k] : d.def; p[d.k] = isFinite(v) ? Math.max(d.min, Math.min(d.max, v)) : d.def; });
     const bed = sh.build(p, state);
     // Shift polygon so its bounding box starts at 0,0 (keeps drawing simple)
     const bb = bbox(bed.poly);
@@ -231,7 +232,7 @@
     birdbath: { label: "Birdbath", w: 2, h: 2, min: 1, max: 4, shape: "circ", note: "Size is the width of the bowl." },
     shrub: { label: "Existing shrub", w: 4, h: 4, min: 1.5, max: 12, shape: "circ", note: "Size is how wide the shrub grows. Nothing is planted under it." },
     hedge: { label: "Existing hedge", w: 4, h: 1.5, min: 1, max: 24, shape: "rect", rot: true, note: "A straight run of shrubs, like a boxwood hedge. Nothing is planted under it." },
-    tree: { label: "Existing tree", w: 10, h: 10, min: 4, max: 40, shape: "circ", note: "Size is the canopy width. Only the trunk takes up room, so plants can grow underneath. Use Paint sun to mark the shade it casts." }
+    tree: { label: "Existing tree", w: 10, h: 10, min: 4, max: 40, shape: "circ", note: "Size is the canopy width. Only the trunk takes up room, so plants can grow underneath. Use the Sun menu to paint the shade it casts." }
   };
   const trunkR = o => Math.max(0.6, o.w * 0.06);
   // How a hedge is drawn, in its own unrotated frame (feet, centered on 0,0), so the screen and the PDF match:
@@ -305,6 +306,32 @@
     return out;
   }
 
+  // "Is this spot inside the bed and at least `need` feet from its edge?", answered quickly. The bed is
+  // covered with half-foot squares; each square remembers how far its middle is from the outline. A spot
+  // deep inside a square that is itself deep inside (or well outside) the bed is settled from that one
+  // number; only spots near the outline are measured exactly. The answers are the same as measuring every time.
+  const edgeFields = new WeakMap();
+  function edgeField(poly, bb) {
+    let fld = edgeFields.get(poly);
+    if (!fld) {
+      const C = 0.5, nx = Math.max(1, Math.ceil(bb.w / C) + 1), ny = Math.max(1, Math.ceil(bb.h / C) + 1);
+      fld = { C, nx, ny, d: new Float32Array(nx * ny).fill(NaN), half: C * Math.SQRT1_2 + 1e-3 };
+      edgeFields.set(poly, fld);
+    }
+    return function (x, y, need) {
+      const ix = Math.floor((x - bb.x0) / fld.C), iy = Math.floor((y - bb.y0) / fld.C);
+      if (ix >= 0 && iy >= 0 && ix < fld.nx && iy < fld.ny) {
+        const k = iy * fld.nx + ix; let sd = fld.d[k];
+        if (sd !== sd) {   // not worked out yet: distance from the square's middle, negative when outside
+          const mx = bb.x0 + (ix + 0.5) * fld.C, my = bb.y0 + (iy + 0.5) * fld.C, e = edgeDist(poly, mx, my);
+          sd = fld.d[k] = pip(poly, mx, my) ? e : -e;
+        }
+        if (sd - fld.half >= need) return true;
+        if (sd + fld.half < 0) return false;
+      }
+      return pip(poly, x, y) && edgeDist(poly, x, y) >= need;
+    };
+  }
   function makeEngine(bed, byId, placed, rng, lightOf) {
     const bb = bed.bb, blocks = (bed.objects || []).map(objBlock).filter(Boolean);
     // painted sun zones: 1 when the spot's light doesn't suit the plant (ignored for plants that suit none of the bed's zones).
@@ -318,18 +345,41 @@
     // the depth (front 0 .. back 1) a plant should sit at, at this spot: when the bed has sun zones, plants are
     // ranked by height within the zone and spread over that zone's own front-to-back range
     function tg(id, x, y, t) { return bed.targetAt ? bed.targetAt(id, x, y, t) : t; }
-    function valid(id, x, y, factor) {
-      const r = spFt(byId[id]) / 2;
-      if (!pip(bed.poly, x, y)) return false;
-      if (lightPen(id, x, y)) return false;   // painted sun zones are a rule, not a wish: a plant only goes where the light suits it
-      if (edgeDist(bed.poly, x, y) < r * 0.75) return false;
-      for (let i = 0; i < blocks.length; i++) if (objDist(blocks[i], x, y) < r * 0.7) return false;
-      for (let i = 0; i < placed.length; i++) {
-        const q = placed[i];
-        // early-dormant plants (spring bulbs and spring ephemerals) may share space with later-growing plants
-        const mix = !!byId[id].dormant !== !!byId[q.id].dormant, f = mix ? factor * 0.3 : factor;
-        if (Math.hypot(x - q.x, y - q.y) < (spFt(byId[id]) + spFt(byId[q.id])) / 2 * f) return false;
+    // Plants already placed are kept in a grid of 2 ft buckets, so a spot is only compared with the plants
+    // near it, not with every plant in the bed (that is what made big beds slow). The grid follows the
+    // placed list by itself: new plants are added as they appear, and it is rebuilt if any were taken out.
+    const CELL = 2, grid = new Map(), gkey = (cx, cy) => (cx + 2048) * 4096 + (cy + 2048);
+    let gridN = 0, maxSp = 0;
+    function gridSync() {
+      if (placed.length < gridN) { grid.clear(); gridN = 0; maxSp = 0; }
+      for (; gridN < placed.length; gridN++) {
+        const q = placed[gridN], pl = byId[q.id], k = gkey(Math.floor(q.x / CELL), Math.floor(q.y / CELL));
+        const e = { x: q.x, y: q.y, s: pl ? spFt(pl) : 0, d: !!(pl && pl.dormant) };   // a copy: the plan's own records stay untouched
+        if (e.s > maxSp) maxSp = e.s;
+        const c = grid.get(k); if (c) c.push(e); else grid.set(k, [e]);
       }
+    }
+    const edge = edgeField(bed.poly, bb);
+    function valid(id, x, y, factor) {
+      const pl = byId[id], s = spFt(pl), r = s / 2, dorm = !!pl.dormant;
+      if (x < bb.x0 || x > bb.x1 || y < bb.y0 || y > bb.y1) return false;
+      // other plants first: in a bed that is filling up, this is what rules most spots out
+      gridSync();
+      if (gridN) {
+        const reach = (s + maxSp) / 2 * factor, x0 = Math.floor((x - reach) / CELL), x1 = Math.floor((x + reach) / CELL), y0 = Math.floor((y - reach) / CELL), y1 = Math.floor((y + reach) / CELL);
+        for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) {
+          const c = grid.get(gkey(cx, cy)); if (!c) continue;
+          for (let i = 0; i < c.length; i++) {
+            const q = c[i], dx = x - q.x, dy = y - q.y;
+            // early-dormant plants (spring bulbs and spring ephemerals) may share space with later-growing plants
+            const need = (s + q.s) / 2 * (dorm !== q.d ? factor * 0.3 : factor);
+            if (dx * dx + dy * dy < need * need) return false;
+          }
+        }
+      }
+      if (!edge(x, y, r * 0.75)) return false;   // inside the bed, and far enough from its edge
+      if (lightPen(id, x, y)) return false;   // painted sun zones are a rule, not a wish: a plant only goes where the light suits it
+      for (let i = 0; i < blocks.length; i++) if (objDist(blocks[i], x, y) < r * 0.7) return false;
       return true;
     }
     function randPoint() { return [bb.x0 + rng() * bb.w, bb.y0 + rng() * bb.h]; }
@@ -384,7 +434,10 @@
   }
 
   // items: [{ plant, n, zones? }] (zones narrows where in the light it may go); returns { placements, unplaced:{id:n} }
-  function autoLayout(bed, items, seed, opts) {
+  function autoLayout(bed, items, seed, opts) { const g = autoLayoutSteps(bed, items, seed, opts); let r; while (!(r = g.next()).done); return r.value; }
+  // The same job as a list of small steps (one group of plants at a time), so a big bed can be laid out in short
+  // turns with the page staying awake in between. Run straight through, it gives exactly what autoLayout gives.
+  function* autoLayoutSteps(bed, items, seed, opts) {
     opts = opts || {};
     const rng = mulberry32(seed || 1);
     const byId = {}; items.forEach(it => (byId[it.plant.id] = it.plant));
@@ -394,12 +447,13 @@
     const lightOf = {}; items.forEach(it => { if (it.zones && it.zones.length) lightOf[it.plant.id] = it.zones; });
     const eng = makeEngine(bed, byId, placed, rng, lightOf);
     const order = items.slice().sort((a, b) => (a.plant.filler ? 1 : 0) - (b.plant.filler ? 1 : 0) || spFt(b.plant) - spFt(a.plant) || hMean(b.plant) - hMean(a.plant));
-    order.forEach(it => {
+    for (const it of order) {
       const p = it.plant, anchors = [], target = targets[p.id];
       let left = it.n;
-      groupSizes(it.n).forEach(size => {
+      for (const size of groupSizes(it.n)) {
+        yield;
         const a = eng.pickAnchor(p.id, target, anchors);
-        if (!a) { unplaced[p.id] = (unplaced[p.id] || 0) + size; left -= size; return; }
+        if (!a) { unplaced[p.id] = (unplaced[p.id] || 0) + size; left -= size; continue; }
         anchors.push(a);
         placed.push({ id: p.id, x: a[0], y: a[1] });
         const ang = rng() * TAU, s = spFt(p);
@@ -410,8 +464,8 @@
           const q = eng.placeNear(p.id, tx, ty, target) || eng.pickAnchor(p.id, target, [[a[0], a[1]]]);
           if (q) placed.push({ id: p.id, x: q[0], y: q[1] }); else unplaced[p.id] = (unplaced[p.id] || 0) + 1;
         }
-      });
-    });
+      }
+    }
     // groundcover carpet: fill leftover gaps with the smallest filler plant
     if (opts.fill) {
       const f = items.filter(i => i.plant.filler).sort((a, b) => spFt(a.plant) - spFt(b.plant))[0];
@@ -443,9 +497,10 @@
       if (fid && eng.valid(fid, x, y, 0.97)) { placed.push({ id: fid, x, y, c: 1 }); fails = 0; } else fails++;
     }
   }
-  function placeOne(bed, byId, placed, id, targets, seed) {
+  // zones (optional) narrows the light the plant may stand in, e.g. the zone a suggested planting picked it for
+  function placeOne(bed, byId, placed, id, targets, seed, zones) {
     const rng = mulberry32(seed || Math.floor(Math.random() * 1e9));
-    const eng = makeEngine(bed, byId, placed, rng);
+    const eng = makeEngine(bed, byId, placed, rng, zones && zones.length ? { [id]: zones } : null);
     const same = placed.filter(p => p.id === id);
     const target = (targets && targets[id] != null) ? targets[id] : 0.5;
     let best = null, bs = 1e9;
@@ -555,5 +610,5 @@
     return out;
   }
 
-  window.Geo = { viewEdges, OBJ, pathPts, segDist, objBlock, objDist, objHit, objOutline, trunkR, hedgeLayout, fillCompanions, refillCarpet, SHAPES, buildBed, autoLayout, placeOne, placeAt, placeBeside, suggestQuantities, depthTargets, mulberry32, pip, edgeDist, area, bbox, hMean, spFt };
+  window.Geo = { viewEdges, OBJ, pathPts, segDist, objBlock, objDist, objHit, objOutline, trunkR, hedgeLayout, fillCompanions, refillCarpet, SHAPES, buildBed, autoLayout, autoLayoutSteps, placeOne, placeAt, placeBeside, suggestQuantities, depthTargets, mulberry32, pip, edgeDist, area, bbox, hMean, spFt };
 })();

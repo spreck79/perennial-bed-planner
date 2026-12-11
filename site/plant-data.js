@@ -34,16 +34,15 @@
     const P = records.slice().sort((a, b) => String(a.plant.facts.name).localeCompare(String(b.plant.facts.name), "en") || cmp(a.id, b.id));
     const byId = {}; P.forEach(r => (byId[r.id] = r.plant));
     const name = id => byId[id].facts.name;
-    const out = { PLANTS: [], PHOTOS: {}, PHOTO_URL: {}, PHOTO_FOCUS: {}, CREDITS: {}, EXAMPLE_PLANTS: [], PLANT_PAGES: [], PHOTO_PLACEHOLDER: [] };
+    const out = { PLANTS: [], PHOTOS: {}, PHOTO_URL: {}, PHOTO_FOCUS: {}, CREDITS: {}, PLANT_PAGES: [], PHOTO_PLACEHOLDER: [] };
 
     P.forEach(r => {
       const d = r.plant;
       const gfav = !d.facts.native || !!(d.status && d.status.garden && d.status.garden.length);   // garden favorite: not native, or a native also sold at Michigan garden centers
-      out.PLANTS.push(Object.assign({ id: d.id }, d.facts, { credit: d.photo.credit, gfav }));
+      out.PLANTS.push(Object.assign({ id: d.id }, d.facts, { credit: d.photo.credit, gfav }, root.Theme ? { txt: root.Theme.chipText(d.facts.hex) } : {}));   // txt: dark or white letters, whichever reads better on the plant's colour
       out.PHOTOS[d.id] = r.preview; out.PHOTO_URL[d.id] = r.full;
       if (d.photo.focus) out.PHOTO_FOCUS[d.id] = d.photo.focus;
       out.CREDITS[d.id] = d.photo.credit;
-      if (d.example) out.EXAMPLE_PLANTS.push([d.id, d.example]);
       out.PLANT_PAGES.push(d.id);
     });
 
@@ -180,7 +179,7 @@
 
   function showMessage(html) {
     const d = document.createElement("div");
-    d.style.cssText = "max-width:560px;margin:80px auto;padding:24px 28px;background:#F6F3EA;border:1px solid #D9D3C2;border-radius:14px;font:16px/1.5 system-ui,sans-serif;color:#2E3A2C";
+    d.style.cssText = "max-width:560px;margin:80px auto;padding:24px 28px;background:var(--paper);border:1px solid var(--rule);border-radius:16px;font:17px/1.5 system-ui,sans-serif;color:var(--ink)";
     d.innerHTML = html; document.body.innerHTML = ""; document.body.appendChild(d);
   }
   // each page's scripts carry the same ?v= as this file's own tag, so a push never mixes old and new files
@@ -204,9 +203,13 @@
     source = await findFolders();
     if (source.kind === "file") return !!showMessage("<b>No plants loaded.</b><br>A page opened straight from your disk isn't allowed to look inside the plant folders. Open <b><a href='http://localhost:8321/'>http://localhost:8321</a></b> instead: that's this folder, with its plants.");
     if (source.kind === "none") return !!showMessage("<b>The plant folders couldn't be found.</b><br>The site is very busy right now. Please try again in a few minutes.");
+    // the page's scripts start downloading now, side by side with the plants, instead of one after another
+    // once the plants are in (they still run in order, below)
+    scripts.forEach(s => { const l = document.createElement("link"); l.rel = "preload"; l.as = "script"; l.href = s + (VER ? (s.includes("?") ? "&" : "?") + "v=" + VER : ""); document.head.appendChild(l); });
     const data = await readPlants(source);
     Object.assign(root, data);
-    for (const s of scripts) await loadScript(s);
+    try { for (const s of scripts) await loadScript(s); }
+    catch (e) { console.warn(e); return !!showMessage("<b>The planner couldn't finish loading.</b><br>Part of the page didn't arrive, most likely because the connection dropped. Please check your connection and reload the page. A garden you were working on is still saved in this browser."); }
     return true;
   };
 })(typeof window !== "undefined" ? window : this);

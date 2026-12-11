@@ -34,7 +34,7 @@
   // Side-view silhouette. k = pixels per inch. Width = spacing, height = full mature height.
   function silSVG(p, k) {
     const w = Math.max(14, p.spacing * k), H = Math.max(14, p.hHi * k), cx = w / 2;
-    const leaf = "#6E9A5B", leaf2 = "#8DB36F", leafD = "#557F47", stroke = "rgba(0,0,0,.28)";
+    const C = window.Theme.chart, leaf = C.leaf, leaf2 = C.leafL, leafD = C.leafD, stroke = "rgba(0,0,0,.28)";
     let s = `<svg class="sil" width="${w.toFixed(1)}" height="${H.toFixed(1)}" viewBox="0 0 ${w.toFixed(1)} ${H.toFixed(1)}" aria-hidden="true">`;
     const heads = (n, top, spread, baseY, rx, ry) => {
       let t = "";

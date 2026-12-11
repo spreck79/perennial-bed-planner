@@ -2,6 +2,7 @@
 
 The website needs nothing from this folder: it reads the plant folders (`../site/data/plants/<id>/`) by itself every time
 a page opens (see `../site/plant-data.js` and `../docs/plant-files.md`). Nothing is built or generated.
+The look (colours, type, corners, shadows) is one block of variables at the top of `../site/styles.css`; `../site/theme.js` hands the same colours to the scripts.
 
 | File | What it's for |
 |---|---|

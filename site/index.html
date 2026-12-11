@@ -19,120 +19,116 @@
 <link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <title>Perennial Bed Planner</title>
-<link rel="stylesheet" href="styles.css?v=12">
+<link rel="preload" href="fonts/fraunces-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css?v=13">
 </head>
-<body class="planner">
+<body class="planner loading">
+<a class="skiplink" href="#planCard" id="skipLink">Skip to the bed plan</a>
 <header class="top">
   <div>
-    <div class="ttl"><svg class="logo" viewBox="0 0 32 32" fill="none" stroke="#4F6B45" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 29V14"/><path d="M16 18c-6 0-9-3-9-8 6 0 9 3 9 8z"/><path d="M16 14c0-5 3-8 9-8 0 5-3 8-9 8z"/></svg><h1 id="hdrTitle">Perennial Bed Planner</h1><span class="beta" title="Early test version: things may still change">Beta</span></div>
+    <div class="ttl"><svg class="logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 29V14"/><path d="M16 18c-6 0-9-3-9-8 6 0 9 3 9 8z"/><path d="M16 14c0-5 3-8 9-8 0 5-3 8-9 8z"/></svg><h1 id="hdrTitle">Perennial Bed Planner</h1><span class="beta" title="Early test version: things may still change">Beta</span></div>
     <div class="sub" id="hdrSub">All perennials · Zone 6B · Southern Michigan</div>
   </div>
-  <div class="actions">
-    <a class="btn" href="help.html" title="How to use the planner, what the icons mean, and questions">Help</a>
-    <button class="btn" id="btnTour" title="Walk through the steps one at a time">Guided tour</button>
-    <button class="btn primary" id="btnPdf">Create PDF guide</button>
-    <button class="btn" id="btnSave">Save plan</button>
-    <span class="btn filebtn">Open plan<input type="file" id="fileOpen" accept=".json,application/json"></span>
+  <button type="button" class="btn menubtn" id="btnMenu" aria-expanded="false" aria-controls="topActions"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14"/></svg>Menu</button>
+  <div class="actions" id="topActions">
     <button class="btn danger" id="btnReset">Start over</button>
+    <span class="act-sep" aria-hidden="true"></span>
+    <a class="btn quiet" href="help.html" title="How to use the planner, what the icons mean, and questions">Help</a>
+    <button class="btn quiet" id="btnTour" title="A short walk through the four stages">Guided tour</button>
+    <span class="act-sep" aria-hidden="true"></span>
+    <span class="btn filebtn">Open plan<input type="file" id="fileOpen" accept=".json,application/json" aria-label="Open plan: choose a saved plan file" title="Open a plan you saved earlier (a .json file)"></span>
+    <button class="btn" id="btnSave">Save plan</button>
+    <button class="btn primary" id="btnPdf">Create PDF guide</button>
   </div>
 </header>
+<nav class="stages" id="stages" aria-label="The four stages">
+  <div class="stages-in">
+    <button type="button" class="stage" data-stage="plants"><span class="sg-name">Plants</span><span class="sg-sum" id="sgPlants">Pick what you love</span></button>
+    <button type="button" class="stage" data-stage="bed"><span class="sg-name">Bed</span><span class="sg-sum" id="sgBed">Shape, size and sun</span></button>
+    <button type="button" class="stage" data-stage="arrange"><span class="sg-name">Arrange</span><span class="sg-sum" id="sgArrange">Place your plants</span></button>
+    <button type="button" class="stage" data-stage="finish"><span class="sg-name">Finish</span><span class="sg-sum" id="sgFinish">Print your guide</span></button>
+  </div>
+</nav>
 
+<p class="loadnote" id="loadNote" role="status">Getting the planner ready…</p>
 <div class="layout">
-  <section class="stepgrid" aria-label="Steps 1 to 6">
-    <div class="stepcol">
-      <div class="stepslot">
-        <section class="card namecard step" id="nameCard" data-step="name">
-          <div class="stephead"><h2><span class="stepck">✓</span>Name your garden</h2><button type="button" class="steptog"></button></div>
-          <div class="stepsum"></div>
-          <div class="stepbody">
-            <label class="field namefield"><span class="opt">Optional. It's shown at the top of the planner and on your PDF guide.</span>
-              <input type="text" id="gName" maxlength="60" placeholder="For example: Backyard Shade Garden" autocomplete="off" aria-label="Garden name">
-            </label>
-            <p class="examplenote">New here? <button type="button" class="whybtn" id="btnExample">Load an example garden</button> to see a finished plan right away.</p>
-            <div class="stepfoot"><button type="button" class="btn primary stepdone">Done</button></div>
-          </div>
-        </section>
-      </div>
-      <div class="stepslot">
-        <section class="card step" id="prefCard" data-step="kind">
-          <div class="stephead"><h2><span class="stepck">✓</span>What kind of garden?</h2><button type="button" class="steptog"></button></div>
-          <div class="stepsum"></div>
-          <div class="stepbody">
-            <p class="lede">Pick what you'd like to grow. The Plants list shows only the plants that match.</p>
-            <div class="pc-count" id="prefCount"></div>
-            <div class="bp-lab">Include</div>
-            <div class="seg2" id="pOrigin"></div>
-            <div class="chips kchips" id="pKind"></div>
-            <div class="stepfoot"><button type="button" class="btn primary stepdone">Done</button></div>
-          </div>
-        </section>
-      </div>
+  <aside class="left">
+    <div class="stcol" id="plantsCol" data-st="plants">
+      <section class="card fold" id="prefCard">
+        <div class="foldhead"><h2><span class="stepic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 12.5c-2.9 0-4.7-2-4.7-4.9V3.4l2.4 1.9L12 2.6l2.3 2.7 2.4-1.9v4.2c0 2.9-1.8 4.9-4.7 4.9z"/><path d="M12 12.5V21.5"/><path d="M12 19c-.3-2.6-2-4.2-5-4.3.2 2.7 2 4.2 5 4.3z"/><path d="M12 17c.3-2.2 1.8-3.5 4.5-3.6-.2 2.3-1.8 3.5-4.5 3.6z"/></svg></span><span>What kind of garden?</span></h2><button type="button" class="foldtog" aria-expanded="false" aria-controls="prefBody">Change</button></div>
+        <div class="foldsum" id="prefSum"></div>
+        <div class="foldbody" id="prefBody">
+          <p class="lede">Pick what you'd like to grow. The photos show only the plants that match.</p>
+          <div class="pc-count" id="prefCount"></div>
+          <div class="bp-lab">Include</div>
+          <div class="seg2" id="pOrigin"></div>
+          <div class="chips kchips" id="pKind"></div>
+          <div class="stepfoot"></div>
+        </div>
+      </section>
+      <section class="card fold" id="avoidCard">
+        <div class="foldhead"><h2><span class="stepic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21.5c-5-2.7-7.5-6.5-7.5-10.5 0-4 3-7 7.5-8.5 4.5 1.5 7.5 4.5 7.5 8.5 0 4-2.5 7.8-7.5 10.5z"/><path d="M12 8v5.5"/><path d="M12 16.6v.1"/></svg></span><span>Plants to watch out for</span></h2><button type="button" class="foldtog" aria-expanded="false" aria-controls="avoidBody">Change</button></div>
+        <div class="foldsum" id="avoidSum"></div>
+        <div class="foldbody" id="avoidBody">
+          <p class="lede">Leave out plants that could be a problem in your yard, or keep them and they're marked so you know.</p>
+          <div class="pc-count" id="avoidCount"></div>
+          <div class="avoid" id="pAvoid"></div>
+          <div class="stepfoot"></div>
+        </div>
+      </section>
+      <p class="examplenote">New here? <button type="button" class="whybtn" id="btnExample">See an example garden</button> to look around a finished plan.</p>
     </div>
-    <div class="stepcol">
-      <div class="stepslot">
-        <section class="card step" id="avoidCard" data-step="avoid">
-          <div class="stephead"><h2><span class="stepck">✓</span>Plants to watch out for</h2><button type="button" class="steptog"></button></div>
+    <div class="stcol" id="bedCol" data-st="bed">
+      <section class="card namecard" id="nameCard">
+        <label class="field namefield" for="gName"><span class="nx-label">Garden name</span><span class="opt">Optional. It goes on your PDF guide.</span></label>
+        <input type="text" id="gName" maxlength="60" placeholder="For example: Backyard Shade Garden" autocomplete="off">
+      </section>
+      <div class="bedtabs" id="bedTabs" role="group" aria-label="The three parts of the bed"><button type="button" class="bedtab" data-step="bed">Shape and size</button><button type="button" class="bedtab" data-step="sun">Sun and shade</button><button type="button" class="bedtab" data-step="objects">Things in the bed</button></div>
+      <section class="card step" id="bedPanel" data-step="bed">
+          <div class="stephead"><h2><span class="stepic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 14.5c0-4.7 3.6-8 8.3-8 5.6 0 9.7 2.8 9.7 6.9 0 2.8-2 4.6-5 4.6H6.8C4.5 18 3 16.7 3 14.5z"/><circle cx="8.5" cy="13.5" r="1.6"/><circle cx="14.5" cy="12" r="2.3"/></svg></span><span>Shape and size</span></h2><button type="button" class="steptog" aria-expanded="false"></button></div>
           <div class="stepsum"></div>
           <div class="stepbody">
-            <p class="lede">Leave out plants that could be a problem in your yard, or keep them and they're marked so you know.</p>
-            <div class="pc-count" id="avoidCount"></div>
-            <div class="avoid" id="pAvoid"></div>
-            <div class="stepfoot"><button type="button" class="btn primary stepdone">Done</button></div>
-          </div>
-        </section>
-      </div>
-      <div class="stepslot">
-        <section class="card step" id="bedPanel" data-step="bed">
-          <div class="stephead"><h2><span class="stepck">✓</span>Your bed</h2><button type="button" class="steptog"></button></div>
-          <div class="stepsum"></div>
-          <div class="stepbody">
-            <p class="lede">Choose a shape, then set the size. The bed plan beside it updates to fit.</p>
+            <p class="lede">Pick the shape closest to yours, then drag it to size on the bed plan <span class="w-only">beside this</span><span class="n-only">below</span>.</p>
             <div class="bp-lab">Shape</div>
             <div class="shapes" id="shapes"></div>
             <p class="hint" id="shapeHint"></p>
+            <div class="bp-lab">Size <small>or drag the round dots on the bed</small></div>
             <div class="dims" id="dims"></div>
             <div class="bp-summary" id="bedSummary"></div>
-            <div class="stepfoot"><button type="button" class="btn primary stepdone">Done</button></div>
+            <div class="stepfoot"><button type="button" class="btn primary stepdone">Next: sun and shade</button></div>
           </div>
-        </section>
-      </div>
-    </div>
-    <div class="stepcol">
-      <div class="stepslot">
-        <section class="card step" id="objCard" data-step="objects">
-          <div class="stephead"><h2><span class="stepck">✓</span>Add objects</h2><button type="button" class="steptog"></button></div>
-          <div class="stepsum"></div>
-          <div class="stepbody">
-            <p class="lede">Add what's in the bed or going into it before the plants, so they're laid out around it. Click one, then click the bed.</p>
-            <div class="objgrid" id="objGrid"></div>
-            <p class="objlist" id="objList"></p>
-            <p class="sunhow"><button type="button" class="whybtn" id="btnObjHow">Show me how adding objects works</button></p>
-            <div class="stepfoot"><button type="button" class="btn primary stepdone">Done</button></div>
-          </div>
-        </section>
-      </div>
-      <div class="stepslot">
-        <section class="card step" id="sunCard" data-step="sun">
-          <div class="stephead"><h2><span class="stepck">✓</span>How much sun?</h2><button type="button" class="steptog"></button></div>
+      </section>
+      <section class="card step" id="sunCard" data-step="sun">
+          <div class="stephead"><h2><span class="stepic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3 7 7M17 17l1.7 1.7M5.3 18.7 7 17M17 7l1.7-1.7"/></svg></span><span>Sun and shade</span></h2><button type="button" class="steptog" aria-expanded="false"></button></div>
           <div class="stepsum"></div>
           <div class="stepbody">
             <p class="lede">Count only direct sun that lands on the bed, over a summer day.</p>
             <div class="sunq">Most of the bed gets</div>
             <div class="sunopts" id="pSunBase"></div>
-            <div class="sunq">Spots that get different light</div>
-            <button type="button" class="btn small sunpaintbtn" id="btnPaintSun">Paint them on the bed plan</button>
-            <p class="sunhow"><button type="button" class="whybtn" id="btnSunHow">Show me how painting works</button></p>
-            <div class="stepfoot"><button type="button" class="btn primary stepdone">Done</button></div>
+            <p class="stepneed" id="sunNeed" role="status" hidden>Pick one so plants go in the right light.</p>
+            <div class="sunpaint">
+              <div class="sunq">Is one part of the bed different?</div>
+              <p class="sp-text">A tree, a fence or the house may shade one end. Paint those spots on the bed plan so plants go in the right light.</p>
+              <div class="sp-acts"><button type="button" class="btn sunpaintbtn" id="btnPaintSun"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4.5l5 5-8.5 8.5H6v-5z"/><path d="M4 20.5h16"/></svg>Paint sun and shade areas</button><button type="button" class="whybtn" id="btnSunHow">Show me how</button></div>
+            </div>
+            <div class="stepfoot"><button type="button" class="btn primary stepdone">Next: things in the bed</button></div>
           </div>
-        </section>
-      </div>
+      </section>
+      <section class="card step" id="objCard" data-step="objects">
+          <div class="stephead"><h2><span class="stepic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 7.5h15c0 3.2-3.2 5.5-7.5 5.5s-7.5-2.3-7.5-5.5z"/><path d="M12 13v6"/><path d="M8 20.5h8"/><path d="M9.5 4.5c.8-.8 1.7-.8 2.5 0s1.7.8 2.5 0"/></svg></span><span>Things in the bed</span></h2><button type="button" class="steptog" aria-expanded="false"></button></div>
+          <div class="stepsum"></div>
+          <div class="stepbody">
+            <p class="lede"><span class="w-only">A path, a birdbath, a tree? Drag what's there, or what you plan to add, straight onto the bed. Or pick one here, then pick the spot on the bed.</span><span class="n-only">A path, a birdbath, a tree? Tap what's there, or what you plan to add, then tap its spot on the bed.</span> Plants get arranged around it.</p>
+            <div class="objgrid" id="objGrid"></div>
+            <p class="objlist" id="objList"></p>
+            <p class="sunhow"><button type="button" class="whybtn" id="btnObjHow">Show me how this works</button></p>
+            <div class="stepfoot"><button type="button" class="btn primary stepdone">Next: arrange the plants</button></div>
+          </div>
+      </section>
     </div>
-  </section>
-
-  <aside class="left">
-    <div id="sideStep"></div>
-    <section class="card" id="libCard">
-      <h2>Plants</h2>
+    <section class="card checkcard" id="checkCard" data-st="arrange" aria-labelledby="chkTitle" hidden></section>
+    <section class="card" id="libCard" data-st="arrange">
+      <h2 class="libhead">Plants<span class="libn" id="libN"></span></h2>
       <p class="lede" id="libLede"></p>
       <div class="libkey" id="libKey" hidden></div>
       <div class="libtabs" id="libTabs"></div>
@@ -142,7 +138,7 @@
           <button type="button" class="btn small selbtn" id="fSun" style="flex:1">Any light</button>
           <button type="button" class="btn small selbtn" id="fHeight" style="flex:1">Any height</button>
         </div>
-        <div class="libcolor"><div class="lc-lab">Flower color<span class="libn" id="libN"></span></div><div class="lc-dots" id="fColor"></div></div>
+        <div class="libcolor"><div class="lc-lab">Flower color</div><div class="lc-dots" id="fColor"></div></div>
         <div class="libsort libsort2">Group by <button type="button" class="btn small selbtn" id="libGroup">Bloom season</button> Sort <button type="button" class="btn small selbtn" id="libSort">A to Z</button></div>
       </div>
       <div class="lib" id="lib"></div>
@@ -150,48 +146,75 @@
   </aside>
 
   <main class="center">
-    <section class="card" id="planCard">
+    <section class="card" id="pickCard" data-st="plants" aria-labelledby="pkTitle"></section>
+    <section class="card" id="planCard" data-st="bed arrange" tabindex="-1">
       <h2>Bed plan</h2>
-      <p class="lede">Each plant is drawn at its full grown size, so the plan doubles as your spacing guide. Grid squares are 1 foot.</p>
+      <p class="lede"><span class="a-only">Each plant is drawn at its full grown size, so the plan doubles as your spacing guide. </span>Grid squares are 1 foot.</p>
       <div class="plan-tools">
         <span class="undogrp"><button class="btn small ibtn" id="btnUndo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>↶</button><button class="btn small ibtn" id="btnRedo" type="button" title="Redo (Ctrl+Y)" aria-label="Redo" disabled>↷</button></span>
-        <button class="btn small tmenu" id="mAdd" type="button" title="Add a plant, or a path, stone, birdbath, shrub, tree and more">+ Add <span class="caret">▾</span></button>
-        <button class="btn small tmenu" id="mSun" type="button" title="Map the spots that get full sun, part shade or shade">Sun <span class="caret">▾</span></button>
-        <button class="btn small tmenu" id="mPlan" type="button" title="Suggest a planting, re-arrange, fill gaps or clear the bed">Plan it <span class="caret">▾</span></button>
-        <button class="btn small tmenu" id="mView" type="button" title="Letters or photos, grid, sun colors">View <span class="caret">▾</span></button>
+        <span class="viewseg" id="viewSeg" role="group" aria-label="Show plants as"><button type="button" data-v="codes" aria-pressed="true" class="on">Colors</button><button type="button" data-v="photos" aria-pressed="false">Photos</button></span>
         <span class="armed" id="armed"></span>
-        <span class="tools-hint" id="toolsHint">Tip: right-click any plant, object or empty spot on the bed</span>
+        <span class="tools-hint" id="toolsHint">Click any plant to see what it is</span>
+        <button class="chkchip" id="chkChip" type="button" aria-expanded="false" aria-controls="checkCard" hidden></button>
+        <button class="btn small sugbtn" id="btnSuggest" type="button"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 17 12 8"/><path d="M14.5 2.5v3M13 4h3M17 8.5v2M16 9.5h2M8.5 3v2M7.5 4h2"/></svg><span>Suggest a planting</span></button>
+        <button class="btn small tmenu" id="mMore" type="button" title="Add a plant or object, paint sun and shade, re-arrange, fill gaps, clear the bed, grid">More <span class="caret">▾</span></button>
       </div>
-      <div class="planwrap" id="planWrap"><svg id="plan" xmlns="http://www.w3.org/2000/svg"></svg><div class="paintbar" id="paintBar" hidden></div><div class="selcard" id="selCard" hidden></div><div class="selcard addcard" id="addCard" hidden></div></div>
+      <div class="planwrap" id="planWrap"><svg id="plan" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Bed plan" aria-describedby="planDesc"></svg><p class="sr-only" id="planDesc">A drawing of your bed with every plant at its full grown size. Arranging plants by hand on the drawing needs a mouse or a finger. From the keyboard, use + Add in the Plants list to place a plant for you, and Suggest a planting (or Re-arrange, under More) to lay out the whole bed.</p><div class="paintbar" id="paintBar" hidden></div><div class="objbar" id="objBar" role="toolbar" aria-label="The selected object" hidden></div><div class="selcard" id="selCard" hidden></div><div class="selcard addcard" id="addCard" hidden></div>
+        <div class="emptybed" id="emptyBed" hidden><div class="eb-card">
+          <svg class="eb-ic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 29V14"/><path d="M16 18c-6 0-9-3-9-8 6 0 9 3 9 8z"/><path d="M16 14c0-5 3-8 9-8 0 5-3 8-9 8z"/></svg>
+          <h3>Your bed is ready for plants</h3>
+          <p>Click any plant in the Plants list to add it, or let the planner fill the bed for you.</p>
+          <button type="button" class="btn primary" id="ebSuggest">Suggest a planting</button>
+          <button type="button" class="whybtn" id="ebOwn">I'll place them myself</button>
+        </div></div></div>
+      <div class="season" id="season" role="group" aria-label="See the bed month by month">
+        <button type="button" class="season-play" id="seasonPlay" aria-label="Play through the months" title="Play through the months"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="i-play" d="M5.2 3v10l8-5z"/><path class="i-stop" d="M4.4 3.4h2.7v9.2H4.4zM8.9 3.4h2.7v9.2H8.9z"/></svg></button>
+        <label class="season-lab" for="seasonRange">Through the year</label>
+        <div class="season-track">
+          <input type="range" id="seasonRange" min="0" max="7" step="1" value="0" aria-valuetext="All year">
+          <div class="season-ticks" id="seasonTicks" aria-hidden="true"></div>
+        </div>
+        <span class="season-note" id="seasonNote"></span>
+      </div>
       <div class="planlegend" id="planLegend" hidden></div>
       <div class="statbar" id="stats"></div>
-      <div class="notice" id="notice" style="display:none"></div>
+      <div class="ribbon" id="ribbon" role="status" hidden></div>
+      <div class="stagenext" id="arrNext"><span id="arrNextNote"></span><button type="button" class="btn" id="toFinish">Next: finish</button></div>
+
     </section>
 
-    <section class="card bloom" id="bloomCard">
+    <section class="card" id="finishCard" data-st="finish" tabindex="-1">
+      <h2>Finish</h2>
+      <p class="lede" id="finLede"></p>
+      <div class="fin-acts"><button type="button" class="btn primary" id="finPdf">Create PDF guide</button><button type="button" class="btn" id="finSave">Save plan</button><span class="fin-name" id="finName"></span></div>
+      <p class="fin-kept">The planner saves as you go, in this browser. <b>Save plan</b> downloads a copy you can open on another computer with <b>Open plan</b>.</p>
+      <p class="fin-jump"><span class="nx-label">On this page</span> <button type="button" class="whybtn" data-to="shopCard">Shopping list</button></p>
+    </section>
+    <section class="card bloom" id="bloomCard" data-st="arrange">
       <h2>Garden Timeline</h2>
-      <p class="lede">Click a row to highlight that plant on the bed plan and in Height and spacing; Ctrl-click to highlight several. In "All plants", use + Add to choose a new plant. Striped bars are foliage plants that stay green and carry the bed between flowers. When the bed has sun zones, drag a plant into another sun section to move it there on the bed plan.</p>
+      <p class="lede">Each bar shows the months a plant blooms. Striped bars are leaf plants that stay green and carry the bed between flowers. Click a row to highlight that plant on the bed plan and in Height and spacing; Ctrl-click to highlight several. In "All plants", use + Add to choose a new plant. When the bed has sun zones, drag a plant into another sun section to move it there on the bed.</p>
       <div class="row tight" style="margin-bottom:10px">
         <div class="seg" id="bloomFilter"><button data-f="all" class="on">All plants</button><button data-f="sel">Chosen only</button></div>
         <div class="field" style="flex-direction:row;align-items:center;gap:6px">Sort <button type="button" class="btn small selbtn" id="bloomSort" style="width:auto">by first bloom</button></div>
       </div>
+      <p class="monthkey">The letters across the top are the months, April to November.</p>
       <div class="bloom-head"><div></div><div class="months" id="monthsHead"></div></div>
       <div class="gcare" id="gardenCare"></div>
       <div id="bloomRows"></div>
-      <div class="cover"><div style="font-size:12px;font-weight:700;color:var(--muted);padding-left:4px">Chosen plants in bloom</div><div class="covcells" id="cover"></div></div>
+      <div class="cover"><div class="cover-lab">Chosen plants in bloom</div><div class="covcells" id="cover"></div></div>
       <div class="legend-note" id="coverNote"></div>
     </section>
 
-    <section class="card" id="orderCard">
+    <section class="card" id="orderCard" data-st="arrange">
       <h2>Height and spacing</h2>
-      <p class="lede">A side view of the chosen plants from shortest to tallest, drawn to one scale. The bar under each plant is how far apart to set that kind. Click a plant to highlight it on the bed plan and in the bloom chart; Ctrl-click to highlight several.</p>
+      <p class="lede">A side view of the chosen plants from shortest to tallest, drawn to one scale. The bar under each plant is how far apart to set that kind. Click a plant to highlight it here and in the timeline; Ctrl-click to highlight several.</p>
       <div class="ochart" id="ochart"></div>
       <div class="scale-note">Mixing two kinds side by side? Average their two spacings. Plant the big back-row plants first, then the middle, then the front, and finish by tucking the low plants into the gaps.</div>
     </section>
 
-    <section class="card" id="shopCard">
+    <section class="card" id="shopCard" data-st="finish">
       <h2>Shopping list</h2>
-      <p class="lede">What to buy for the bed as arranged above.</p>
+      <p class="lede">What to buy for the bed as you arranged it.</p>
       <table class="list" id="shop"></table>
     </section>
   </main>
@@ -211,13 +234,15 @@
   </div>
   <div class="pvw-body" id="pvBody"></div>
 </div>
-<div class="overlay" id="busy"><div class="modal"><h2 id="busyTitle">Making your PDF…</h2><div class="tip" id="busyText">Building pages</div><div class="progress"><i id="busyBar"></i></div></div></div>
-<div class="toast" id="toast"></div>
+<div class="overlay" id="busy"><div class="modal" role="status" aria-live="polite"><h2 id="busyTitle">Making your PDF…</h2><div class="tip" id="busyText">Building pages</div><div class="progress"><i id="busyBar"></i></div></div></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="fit-note.js?v=12"></script>
-<script src="step-help.js?v=12"></script>
-<script src="stats.js?v=12"></script>
-<script src="plant-data.js?v=12"></script>
-<script>PlantData.start(["plant-rules.js", "geometry.js", "care.js", "charts.js", "lesson.js", "plan.js", "app.js"]);</script>
+<script src="theme.js?v=13"></script>
+<script src="dialog.js?v=13"></script>
+<script src="fit-note.js?v=13"></script>
+<script src="step-help.js?v=13"></script>
+<script src="stats.js?v=13"></script>
+<script src="plant-data.js?v=13"></script>
+<script>PlantData.start(["plant-rules.js", "geometry.js", "care.js", "charts.js", "lesson.js", "plan.js", "example-garden.js", "app.js"]);</script>
 </body>
 </html>

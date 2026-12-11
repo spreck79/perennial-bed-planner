@@ -1,7 +1,8 @@
 // Shared helpers for build/check.js. Plain Node.js, no packages needed.
 "use strict";
 const path = require("path");
-const SITE = path.join(__dirname, "..", "site");
+// PBP_SITE=<folder> points at a different copy of the site (for testing a copy); without it, the site folder as always.
+const SITE = process.env.PBP_SITE ? path.resolve(process.env.PBP_SITE) : path.join(__dirname, "..", "site");
 const DATA = path.join(SITE, "data");
 // Each plant is one folder: data/plants/<id>/ holding plant.json, full.jpg (640 x 480) and preview.jpg (240 x 180).
 const PLANTS_DIR = path.join(DATA, "plants");

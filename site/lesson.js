@@ -15,7 +15,7 @@
   const STOP = {};
   // a phone or tablet: the pointer is drawn as a fingertip, and demonstrations can press and hold or pinch
   const TOUCH = !!(window.matchMedia && window.matchMedia("(hover: none) and (pointer: coarse)").matches);
-  const FINGER = '<i></i><b></b><svg class="sl-lp" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" fill="none" stroke="#F2C40F" stroke-width="4" stroke-dasharray="119.4" stroke-dashoffset="119.4" transform="rotate(-90 22 22)"/></svg>';
+  const FINGER = '<i></i><b></b><svg class="sl-lp" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" fill="none" stroke="currentColor" stroke-width="4" stroke-dasharray="119.4" stroke-dashoffset="119.4" transform="rotate(-90 22 22)"/></svg>';
   let on = false;
   function run(cfg) {
     if (on) return; on = true; document.body.classList.add("lessonon");
@@ -42,7 +42,7 @@
       const ch = card.offsetHeight;
       let top = r.bottom + 14, left = r.left;
       const u = s.under && s.under();
-      if (u) { const q = u.getBoundingClientRect(); left = q.left; top = Math.min(q.bottom + 12, innerHeight - ch - 10); card.style.width = Math.min(cw, Math.max(260, q.right - q.left)) + "px"; }   // parked right under something, every step
+      if (u) { const q = u.getBoundingClientRect(); left = q.left; card.style.width = Math.min(cw, Math.max(260, q.right - q.left)) + "px"; top = Math.min(q.bottom + 12, innerHeight - card.offsetHeight - 10); }   // parked right under something, every step
       else if (s.below) {      // beside the target when there's room (so it stays in view), else under it
         if (r.left >= cw + 24) { left = r.left - cw - 14; top = Math.min(r.top, innerHeight - ch - 10); }
         else { left = r.left + (r.right - r.left - cw) / 2; top = Math.min(r.bottom + 12, innerHeight - ch - 10); }
@@ -94,7 +94,13 @@
       const next = ov.querySelector(".sl-next"); ov.querySelector(".sl-back").hidden = at === 0; next.textContent = at === steps.length - 1 ? cfg.last || "Done" : "Next";
       if (s.demo) { const again = document.createElement("button"); again.type = "button"; again.className = "whybtn sl-again"; again.textContent = "Play it again"; again.onclick = play; body.appendChild(again); }
       cur.hidden = true; runId++; cfg.reset && cfg.reset(s);
-      requestAnimationFrame(() => { if (!on) return; place(); play(); next.focus(); });
+      requestAnimationFrame(() => {
+        if (!on) return;
+        // the thing being taught may be far down the page (narrow screens, where the bed plan sits below the Plants
+        // list): bring it into view first, and the card follows it
+        const r = union(s.target()); if (r.top > innerHeight - 80 || r.bottom < 60) scrollBy({ top: r.top - Math.min(150, innerHeight / 4), behavior: "instant" });
+        place(); play(); next.focus({ preventScroll: true });
+      });
     }
     function close(skipped) {
       if (!on) return; runId++; on = false; cfg.reset && cfg.reset(null);

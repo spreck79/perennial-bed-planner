@@ -3,20 +3,52 @@
   const NS = "http://www.w3.org/2000/svg";
   let svg, wrap, cb = {}, ctx = null, drag = null, draw = null, ui = null;
   let objDrag = null, paintDrag = false, brushEl = null, brushAt = null, rubberEl = null, curDefs = null, ctxEat = 0;
+  let ringSpec = null, curRoot = null, bedDrag = null;   // bedDrag: a size dot being dragged { h }   // the gold ring round the plants or objects a "Things to check" card is about
   const sp = p => p.spacing / 12;
   const LEAFD = "M10.6 1.4C5.2 1.2 1.6 3.9 1.7 8c0 .9.3 1.7.7 2.3.5-2.6 2.3-4.6 4.9-5.8-2.1 1.5-3.6 3.4-4.2 6 .5.2 1.1.3 1.7.3 4 0 6-3.4 5.8-9.4z";
   const DEERD = "M6 11V6.2M6 6.2 3.2 2M4.3 3.7 2 4.2M6 6.2 8.8 2M7.7 3.7 10 4.2";
-  const BAD = { nat: ["#E1EBCB", "#3F6B3A"], gar: ["#F3DDEA", "#8A3F72"], daisy: ["#FBEBC4", "#8A6410"], deer: ["#EFE2D3", "#7A5230"], tox: ["#B8392E", "#FFFFFF"], cold: ["#4F7FB4", "#FFFFFF"], inv: ["#E0812C", "#FFFFFF"] };
-  const HLC = { inv: "#E0812C", cold: "#4F7FB4", tox: "#B8392E", deer: "#7A5230", daisy: "#C99A1E", nat: "#5E8F4A", gar: "#B8629B" };
-  const HLT = { inv: "#9A4E12", cold: "#2F5D8C", tox: "#B8392E", deer: "#7A5230", daisy: "#8A6410", nat: "#3F6B3A", gar: "#8A3F72" };
+  // the page's colours come from theme.js (which reads styles.css): marker badges, highlight colours, sun colours, ink, the outline tool's green, label text
+  const T = window.Theme, WHITE = T.white, INK = T.ink, GREEN = T.forest, AXIS = T.muted, SANS = T.sans;
+  const BAD = T.badge, HLC = T.hl, HLT = T.hlText;
   const deerEats = p => p.deer === "C" || p.deer === "D";
-  const badgeKinds = pl => { const k = [pl.native && "nat", pl.gfav && "gar"].filter(Boolean); if (pl.fam === "daisy") k.push("daisy"); if (deerEats(pl)) k.push("deer"); if (window.isTender && window.isTender(pl)) k.push("cold"); if (pl.toxic && pl.toxic.length) k.push("tox"); if (pl.invasive) k.push("inv"); return k; };
   const hlKind = pl => pl.invasive ? "inv" : pl.toxic && pl.toxic.length ? "tox" : window.isTender && window.isTender(pl) ? "cold" : deerEats(pl) ? "deer" : pl.fam === "daisy" ? "daisy" : pl.native ? "nat" : "gar";
+
+  // ---- season view: with a month chosen, a plant shows its flower colour only while it is in bloom ----
+  // Out of bloom it is quiet green leaves; a plant that dies back in summer (spring bulbs and the like) turns the
+  // colour of bare ground a month after its flowers finish. Plants grown for their leaves keep their own colour.
+  const SEASON = T.season, LEAF_LOOK = SEASON.leaf.map(f => ({ k: "leaf", fill: f, txt: T.evergreen })), BARE_LOOK = { k: "bare", fill: SEASON.bare, txt: T.ink };
+  const bloomsIn = (pl, m) => !!pl.bloom && Math.min(pl.bloom[1], m + 1) - Math.max(pl.bloom[0], m) >= 0.35;   // the same rule as the timeline's "in bloom" row (charts.js)
+  function seasonLook(pl, m) {
+    if (m == null || !pl.bloom || bloomsIn(pl, m)) return null;
+    if (pl.dormant && m >= pl.bloom[1] + 1) return BARE_LOOK;
+    let h = 0; for (let i = 0; i < pl.id.length; i++) h += pl.id.charCodeAt(i);
+    return LEAF_LOOK[h % LEAF_LOOK.length];
+  }
+  // change the month without redrawing the whole plan: only the fills change, so it stays quick on a big bed
+  function setSeason(m) {
+    if (!ctx || !svg) return;
+    ctx.season = m;
+    if (draw) return;
+    if (ctx.view === "photos") { ctx.grow = false; render(ctx); return; }
+    const pls = ctx.placements, by = ctx.byId;
+    svg.querySelectorAll(".player > .pl").forEach(g => {
+      const p = pls[+g.dataset.idx]; if (!p) return;
+      const pl = by[p.id], look = seasonLook(pl, m), c = g.firstChild, t = c && c.nextSibling;
+      if (c) c.setAttribute("fill", look ? look.fill : pl.hex);
+      if (t && t.tagName === "text") t.setAttribute("fill", look ? look.txt : pl.txt);
+      g.classList.toggle("sz-leaf", !!look && look.k === "leaf"); g.classList.toggle("sz-bare", !!look && look.k === "bare");
+    });
+  }
+  // ---- plants "grow in": a plant that is new since the last drawing appears with a short, gentle scale and fade ----
+  const GROW_MS = 520, GROW_MAX = 250;          // above GROW_MAX new plants at once, the whole layer fades in instead (cheap)
+  let prevKeys = new Set(), growAt = new Map(), growAll = 0;
+  const keyOf = p => p.id + "@" + p.x.toFixed(2) + "," + p.y.toFixed(2);
+  const calm = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 
   // sun-zone colors: match the per-plant sun-badge icon colors, so the painted zones and the badges read as the same system
   const SOIL = "#A68C72";
   const VIEWC = "#4E8C3A";   // the green of the rim along the sides the bed is seen from
-  const ZONE = { full: "#F2C40C", part: "#B5A153", shade: "#6E6E6E" };
+  const ZONE = T.sun;
   const ZONE_LAB = { full: "Full sun", part: "Part shade", shade: "Shade" };
   // How much direct sun each light level means. One wording, shared with app.js (tooltips, timeline,
   // paint buttons) and pdf.js (legend, plant cards), so every place says the same thing.
@@ -36,19 +68,19 @@
 
   function drawBadge(k, parent, br, cls, ox, oy, x, y) {
     const g = el("g", { class: cls + " bdg", "data-ox": ox, "data-oy": oy, transform: `translate(${x} ${y})` }, parent), c = BAD[k];
-    el("circle", { cx: 0, cy: 0, r: br, fill: c[0], stroke: "#fff", "stroke-width": br * 0.16 }, g);
+    el("circle", { cx: 0, cy: 0, r: br, fill: c[0], stroke: WHITE, "stroke-width": br * 0.16 }, g);
     const s = br * 1.25 / 12;
     if (k === "nat") el("path", { d: LEAFD, fill: c[1], transform: `translate(${-br * 0.62} ${-br * 0.62}) scale(${s})` }, g);
     else if (k === "deer") el("path", { d: DEERD, fill: "none", stroke: c[1], "stroke-width": 1.5, "stroke-linecap": "round", transform: `translate(${-br * 0.62} ${-br * 0.62}) scale(${s})` }, g);
     else if (k === "inv") el("path", { d: `M${-br * 0.62} 0H${br * 0.62}M${-br * 0.28} ${-br * 0.34}L${-br * 0.62} 0L${-br * 0.28} ${br * 0.34}M${br * 0.28} ${-br * 0.34}L${br * 0.62} 0L${br * 0.28} ${br * 0.34}`, fill: "none", stroke: c[1], "stroke-width": br * 0.19, "stroke-linecap": "round", "stroke-linejoin": "round" }, g);
     else if (k === "cold") [0, 60, 120].forEach(a => el("line", { x1: 0, y1: -br * 0.62, x2: 0, y2: br * 0.62, stroke: c[1], "stroke-width": br * 0.17, "stroke-linecap": "round", transform: `rotate(${a})` }, g));
-    else el("text", { x: 0, y: br * 0.36, "font-size": br * (k === "gar" ? 1.05 : k === "tox" ? 1.4 : 1.25), fill: c[1], "text-anchor": "middle", "font-weight": 800, "font-family": "sans-serif" }, g, k === "gar" ? "◆" : k === "daisy" ? "✿" : "!");
+    else el("text", { x: 0, y: br * 0.36, "font-size": br * (k === "gar" ? 1.05 : k === "tox" ? 1.4 : 1.25), fill: c[1], "text-anchor": "middle", "font-weight": 800, "font-family": SANS }, g, k === "gar" ? "◆" : k === "daisy" ? "✿" : "!");
     return g;
   }
 
   // sun-needs badge: same colors as the plant-list icon, blended left-to-right when a plant spans more
   // than one light level. Drawn alone above each plant, leading the way the icon leads everywhere else.
-  const SUNCOL = { full: "#F2C40C", part: "#B5A153", shade: "#6E6E6E" };
+  const SUNCOL = T.sun;
   const sunCats = pl => ["full", "part", "shade"].filter(k => pl.sun && pl.sun.includes(k));
   function sunFill(pl) {
     const cats = sunCats(pl);
@@ -59,16 +91,6 @@
       cats.forEach((k, i) => el("stop", { offset: (i / (cats.length - 1) * 100) + "%", "stop-color": SUNCOL[k] }, grad));
     }
     return curDefs ? `url(#${id})` : SUNCOL[cats[0]];
-  }
-  function drawSunBadge(pl, parent, br, cls, ox, oy, x, y) {
-    const g = el("g", { class: cls + " bdg sunb", "data-ox": ox, "data-oy": oy, "data-k": "sun", "data-tip": sunTip(pl), transform: `translate(${x} ${y})` }, parent);
-    el("circle", { cx: 0, cy: 0, r: br, fill: sunFill(pl), stroke: "#fff", "stroke-width": br * 0.16 }, g);
-    const s = br / 6, sw = br * 0.22;
-    el("circle", { cx: 0, cy: 0, r: 2.5 * s, fill: "#fff" }, g);
-    [[0, -5.2, 0, -3.6], [0, 3.6, 0, 5.2], [-5.2, 0, -3.6, 0], [3.6, 0, 5.2, 0],
-     [-3.7, -3.7, -2.6, -2.6], [2.6, 2.6, 3.7, 3.7], [-3.7, 3.7, -2.6, 2.6], [2.6, -2.6, 3.7, -3.7]]
-      .forEach(([x1, y1, x2, y2]) => el("line", { x1: x1 * s, y1: y1 * s, x2: x2 * s, y2: y2 * s, stroke: "#fff", "stroke-width": sw, "stroke-linecap": "round" }, g));
-    return g;
   }
 
   function el(name, attrs, parent, text) {
@@ -97,7 +119,7 @@
   function applyView() {
     if (!base) return;
     const r = viewRect();
-    svg.setAttribute("viewBox", `${r.x.toFixed(3)} ${r.y.toFixed(3)} ${r.w.toFixed(3)} ${r.h.toFixed(3)}`);
+    svg.setAttribute("viewBox", `${r.x.toFixed(3)} ${r.y.toFixed(3)} ${r.w.toFixed(3)} ${r.h.toFixed(3)}`); syncScroll();
     if (zbar) { zbar.querySelector(".zpct").textContent = Math.round(view.z * 100) + "%"; zbar.querySelector(".zout").disabled = view.z <= 1.001; zbar.querySelector(".zin").disabled = view.z >= ZMAX - 0.001;
       zbar.querySelector(".zfit").disabled = view.z <= 1.001 && Math.abs(view.fx - 0.5) < 0.001 && Math.abs(view.fy - 0.5) < 0.001; }
   }
@@ -136,6 +158,11 @@
     svg.addEventListener("pointermove", tMove);
     svg.addEventListener("pointerup", tUp);
     svg.addEventListener("pointercancel", tUp);
+    // the plan may have been redrawn under the finger, so the lift can land elsewhere: still count it
+    const lifted = e => { if (e.pointerType === "touch" && fingers.has(e.pointerId)) tUp(e); };
+    window.addEventListener("pointerup", lifted); window.addEventListener("pointercancel", lifted);
+    // while something on the plan is being dragged, painted or pinched, the page must not scroll under the finger
+    svg.addEventListener("touchmove", keepPage, { passive: false });
     svg.addEventListener("dblclick", onDbl);
     svg.addEventListener("pointerover", e => { if (draw || (ctx && ctx.paint)) return; const g = near(e, ".pl"); cb.onHover && cb.onHover(g ? g.dataset.id : null); });
     svg.addEventListener("pointerleave", () => { cb.onHover && cb.onHover(null); brushAt = null; if (brushEl) brushEl.setAttribute("visibility", "hidden"); });
@@ -165,6 +192,13 @@
   let clickEat = 0;
   window.addEventListener("click", e => { if (clickEat && Date.now() - clickEat < 1500) { e.preventDefault(); e.stopPropagation(); clickEat = 0; } }, true);
   const fingers = new Map(); let hold = null, pinch = null, afterPinch = false;
+  // A swipe that starts on an empty part of the plan scrolls the page up and down, unless something is being painted,
+  // drawn or placed, or the plan is zoomed in (then a drag moves the view). styles.css: #plan.pagescroll
+  const keepPage = e => { if (e.cancelable && (drag || objDrag || bedDrag || paintDrag || pinch || draw || fingers.size > 1)) e.preventDefault(); };
+  const guarded = new WeakSet();
+  // (a redraw can take the touched element off the page; its touch events then no longer reach the plan, so it gets the guard itself)
+  function guard(t) { if (t && t.addEventListener && !guarded.has(t)) { guarded.add(t); t.addEventListener("touchmove", keepPage, { passive: false }); } }
+  function syncScroll() { if (svg) svg.classList.toggle("pagescroll", TOUCH && !!ctx && !(ctx.paint || ctx.pathDraw || ctx.objArmed || ctx.armed) && view.z <= 1.001); }
   const HOLD_MS = 520;
   function quietGesture() {   // drop whatever the first finger started, without treating it as a click
     if (draw) {
@@ -176,6 +210,7 @@
     if (drag) { const d = drag; drag = null; zonesOff(); if (d.moved) cb.onMoved && cb.onMoved(d.idx); }
     if (objDrag) { const d = objDrag; objDrag = null; if (d.moved) cb.onObjDone && cb.onObjDone(d.oi); }
     if (paintDrag) { paintDrag = false; cb.onPaintEnd && cb.onPaintEnd(); }
+    if (bedDrag) { bedDrag = null; cb.onBedDragEnd && cb.onBedDragEnd(); }
   }
   function fakeRight(h) {
     return { button: 2, buttons: 2, target: h.target, clientX: h.x, clientY: h.y, pointerId: h.id, pointerType: "touch", ctrlKey: false, metaKey: false, shiftKey: false, preventDefault() {}, stopPropagation() {} };
@@ -192,8 +227,8 @@
     }
     if (fingers.size > 2 || pinch) return;
     afterPinch = false;
-    onDown(e);
-    const busy = ctx && (ctx.paint || ctx.pathDraw || ctx.objArmed || ctx.armed);
+    const busy = ctx && (ctx.paint || ctx.pathDraw || ctx.objArmed || ctx.armed || near(e, ".bedh"));   // (asked before the press is handled: placing something ends the mode)
+    guard(e.target); onDown(e);
     if (!busy) hold = { id: e.pointerId, x: e.clientX, y: e.clientY, target: e.target, t: setTimeout(() => {
       const h = hold; hold = null; if (!h) return;
       quietGesture(); try { svg.releasePointerCapture(h.id); } catch (_) {}
@@ -223,6 +258,8 @@
   function tUp(e) {
     if (e.pointerType !== "touch") { onUp(e); return; }
     fingers.delete(e.pointerId);
+    // the browser took the touch to scroll the page: that was not a tap on the bed
+    if (e.type === "pointercancel" && pan && !pan.moved && !pinch) { if (hold) { clearTimeout(hold.t); hold = null; } pan = null; try { svg.releasePointerCapture(e.pointerId); } catch (_) {} return; }
     if (hold) { clearTimeout(hold.t); hold = null; }
     if (pinch) { if (fingers.size < 2) { pinch = null; afterPinch = true; cb.onView && cb.onView(); } return; }
     if (afterPinch) { if (!fingers.size) afterPinch = false; return; }
@@ -241,6 +278,8 @@
     }
     if (ctx.pathDraw) { if (e.button === 0) cb.onPathPoint && cb.onPathPoint(pt.x, pt.y); e.preventDefault(); return; }
     if (ctx.objArmed) { if (e.button === 0) cb.onObjPlace && cb.onObjPlace(pt.x, pt.y); e.preventDefault(); return; }
+    const bdot = e.button === 0 && near(e, ".bedh");
+    if (bdot) { bedDrag = { h: bdot.dataset.h }; cb.onBedDragStart && cb.onBedDragStart(bedDrag.h); svg.setPointerCapture(e.pointerId); e.preventDefault(); return; }
     const h = near(e, ".obh");
     if (h) { objDrag = { oi: +h.dataset.oi, h: h.dataset.h, moved: false, sx: e.clientX, sy: e.clientY }; cb.onObjEditStart && cb.onObjEditStart(); svg.setPointerCapture(e.pointerId); e.preventDefault(); return; }
     const g = near(e, ".pl");
@@ -272,6 +311,7 @@
   function onMove(e) {
     if (draw) { drawMove(e); return; }
     if (!ctx) return;
+    if (bedDrag) { const pt = toBed(e); cb.onBedDrag && cb.onBedDrag(bedDrag.h, pt.x, pt.y); return; }
     if (pan) {
       if (view.z <= 1.001) return;   // at 100% the plan stays put; zoom in to move around
       if (!pan.moved && Math.hypot(e.clientX - pan.sx, e.clientY - pan.sy) < 4) return;
@@ -339,7 +379,7 @@
   // redraw one plant at its current spot (the dragged one, or a neighbor that was pushed aside)
   function movePl(idx, fallback) {
     const p = ctx.placements[idx], g = svg.querySelector(`.pl[data-idx="${idx}"]`) || fallback; if (!p || !g) return;
-    const c = g.querySelector("circle.pc"), t = g.querySelector("text:not(.tx)");
+    const c = g.querySelector("circle.pc"), t = g.querySelector(":scope > text");
     if (c) { c.setAttribute("cx", p.x); c.setAttribute("cy", ctx.H - p.y); }
     if (t) { t.setAttribute("x", p.x); t.setAttribute("y", ctx.H - p.y + ctx.fs * 0.35); }
     g.querySelectorAll(".tx").forEach(e => { const ox = +e.dataset.ox, oy = +e.dataset.oy; if (e.tagName === "g") { e.setAttribute("transform", `translate(${p.x + ox} ${ctx.H - p.y + oy})`); } else if (e.tagName === "circle") { e.setAttribute("cx", p.x + ox); e.setAttribute("cy", ctx.H - p.y + oy); } else { e.setAttribute("x", p.x + ox); e.setAttribute("y", ctx.H - p.y + oy); } });
@@ -376,12 +416,13 @@
     if (draw) { drawUp(e); return; }
     const rel = () => { try { svg.releasePointerCapture(e.pointerId); } catch (_) {} };
     if (paintDrag) { paintDrag = false; rel(); cb.onPaintEnd && cb.onPaintEnd(); return; }
+    if (bedDrag) { bedDrag = null; rel(); cb.onBedDragEnd && cb.onBedDragEnd(); return; }
     if (pan) {   // a click (no drag) on empty space clears the selection; a drag moved the view
       const p = pan; pan = null; rel(); svg.classList.remove("panning");
       if (p.moved) cb.onView && cb.onView(); else if (!p.add) cb.onSelect && cb.onSelect(-1);
       return;
     }
-    if (objDrag) { const d = objDrag; objDrag = null; rel(); if (d.moved) cb.onObjDone && cb.onObjDone(d.oi); return; }
+    if (objDrag) { const d = objDrag; objDrag = null; rel(); if (d.moved) cb.onObjDone && cb.onObjDone(d.oi); else cb.onView && cb.onView(); return; }
     if (drag) { const d = drag; drag = null; rel(); zonesOff(); if (d.moved) cb.onMoved && cb.onMoved(d.idx); else if (d.wasOnly) cb.onSelect && cb.onSelect(-1); }
   }
   function onDbl(e) { if (draw) drawDbl(e); else if (ctx && ctx.pathDraw) cb.onPathFinish && cb.onPathFinish(); }
@@ -471,43 +512,45 @@
     const lp = (lx, ly) => [o.x + lx * c - ly * s, Y(o.y + lx * s + ly * c)];
     const top = el("g", { class: "obsel" }, parent);
     if (o.pts) return pathSelection(o, i, top, Y, fs);
-    if (d.shape === "circ") el("circle", { cx, cy, r: o.w / 2 + 0.08, fill: "none", stroke: "#2E3A2C", "stroke-width": 0.06, "stroke-dasharray": "0.25 0.15", "pointer-events": "none" }, top);
-    else el("polygon", { points: G.objOutline(o, 28).map(q => `${q[0]},${Y(q[1])}`).join(" "), fill: "none", stroke: "#2E3A2C", "stroke-width": 0.06, "stroke-dasharray": "0.25 0.15", "pointer-events": "none" }, top);
+    if (d.shape === "circ") el("circle", { cx, cy, r: o.w / 2 + 0.08, fill: "none", stroke: INK, "stroke-width": 0.06, "stroke-dasharray": "0.25 0.15", "pointer-events": "none" }, top);
+    else el("polygon", { points: G.objOutline(o, 28).map(q => `${q[0]},${Y(q[1])}`).join(" "), fill: "none", stroke: INK, "stroke-width": 0.06, "stroke-dasharray": "0.25 0.15", "pointer-events": "none" }, top);
     const hr = Math.max(0.18, fs * 0.42);
-    const handle = (x, y, h, fill) => el("circle", { class: "obh", "data-oi": i, "data-h": h, cx: x, cy: y, r: hr, fill: fill || "#fff", stroke: "#2E3A2C", "stroke-width": hr * 0.22 }, top);
+    const handle = (x, y, h, fill) => el("circle", { class: "obh", "data-oi": i, "data-h": h, cx: x, cy: y, r: hr, fill: fill || WHITE, stroke: INK, "stroke-width": hr * 0.22 }, top);
     if (d.shape === "circ") handle(cx + o.w / 2, cy, "d");
     else {
       const [wx, wy] = lp(o.w / 2, 0), [hx, hy] = lp(0, o.h / 2), off = Math.max(0.8, fs * 2), [rx, ry] = lp(0, o.h / 2 + off);
-      el("line", { x1: hx, y1: hy, x2: rx, y2: ry, stroke: "#2E3A2C", "stroke-width": 0.04, "pointer-events": "none" }, top);
-      handle(wx, wy, "w"); handle(hx, hy, "h"); handle(rx, ry, "rot", "#E58A00");
+      el("line", { x1: hx, y1: hy, x2: rx, y2: ry, stroke: INK, "stroke-width": 0.04, "pointer-events": "none" }, top);
+      handle(wx, wy, "w"); handle(hx, hy, "h"); handle(rx, ry, "rot", T.marigold);
     }
-    // name tag above the object
+    // name tag above the object (the page shows a bar with the same words instead, except while a dot is dragged)
+    if (ctx.noObjTag) return;
     const size = d.shape === "circ" ? `${fmt(o.w)} ft` : `${fmt(o.w)} × ${fmt(o.h)} ft`;
     const txt = d.label + " · " + size, fsz = fs * 0.9, w = txt.length * fsz * 0.56 + fsz * 1.4, h = fsz * 1.8;
     const ext = d.shape === "circ" ? o.w / 2 : Math.max(o.w, o.h) / 2;
     let tx = Math.max(w / 2, Math.min(ctx.bed.bb.w - w / 2, cx)), ty = cy - ext - h * 0.6 - fsz * 0.3;
     if (ty - h / 2 < -ctx.oy * 0.9) ty = cy + ext + h * 0.6 + fsz * 0.3;
     const lg = el("g", { class: "sellab", "pointer-events": "none" }, top);
-    el("rect", { x: tx - w / 2, y: ty - h / 2, width: w, height: h, rx: h / 2, fill: "#4b5244", stroke: "#fff", "stroke-width": 0.06 }, lg);
-    el("text", { x: tx, y: ty + fsz * 0.34, "font-size": fsz, fill: "#fff", "text-anchor": "middle", "font-weight": 700, "font-family": "sans-serif" }, lg, txt);
+    el("rect", { x: tx - w / 2, y: ty - h / 2, width: w, height: h, rx: h / 2, fill: T.ink2, stroke: WHITE, "stroke-width": 0.06 }, lg);
+    el("text", { x: tx, y: ty + fsz * 0.34, "font-size": fsz, fill: WHITE, "text-anchor": "middle", "font-weight": 700, "font-family": SANS }, lg, txt);
   }
   const fmt = v => (Math.round(v * 4) / 4).toString();
   function pathSelection(o, i, top, Y, fs) {
     const G = window.Geo, sm = G.pathPts(o), hr = Math.max(0.18, fs * 0.42);
-    el("path", { d: "M" + sm.map(q => `${q[0].toFixed(3)},${Y(q[1]).toFixed(3)}`).join("L"), fill: "none", stroke: "#2E3A2C", "stroke-width": 0.05, "stroke-dasharray": "0.25 0.15", "pointer-events": "none" }, top);
-    const handle = (x, y, h, fill) => el("circle", { class: "obh", "data-oi": i, "data-h": h, cx: x, cy: y, r: hr, fill: fill || "#fff", stroke: "#2E3A2C", "stroke-width": hr * 0.22 }, top);
+    el("path", { d: "M" + sm.map(q => `${q[0].toFixed(3)},${Y(q[1]).toFixed(3)}`).join("L"), fill: "none", stroke: INK, "stroke-width": 0.05, "stroke-dasharray": "0.25 0.15", "pointer-events": "none" }, top);
+    const handle = (x, y, h, fill) => el("circle", { class: "obh", "data-oi": i, "data-h": h, cx: x, cy: y, r: hr, fill: fill || WHITE, stroke: INK, "stroke-width": hr * 0.22 }, top);
     o.pts.forEach((q, k) => handle(q[0], Y(q[1]), "p" + k));
     // width dot: out to the side of the middle of the path
     const m = Math.floor(sm.length / 2), a = sm[Math.max(0, m - 1)], b = sm[Math.min(sm.length - 1, m + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L;
-    handle(sm[m][0] + nx * o.w / 2, Y(sm[m][1] + ny * o.w / 2), "pw", "#E58A00");
+    handle(sm[m][0] + nx * o.w / 2, Y(sm[m][1] + ny * o.w / 2), "pw", T.marigold);
+    if (ctx.noObjTag) return;
     const len = sm.reduce((s, q, k) => s + (k ? Math.hypot(q[0] - sm[k - 1][0], q[1] - sm[k - 1][1]) : 0), 0);
     const txt = `Path · ${fmt(o.w)} ft wide · ${Math.round(len)} ft long`, fsz = fs * 0.9, w = txt.length * fsz * 0.56 + fsz * 1.4, h = fsz * 1.8;
     const top0 = Math.max(...sm.map(q => q[1])) + o.w / 2;
     let tx = Math.max(w / 2, Math.min(ctx.bed.bb.w - w / 2, o.x)), ty = Y(top0) - h * 0.6 - fsz * 0.3;
     if (ty - h / 2 < -ctx.oy * 0.9) ty = Y(Math.min(...sm.map(q => q[1])) - o.w / 2) + h * 0.6 + fsz * 0.3;
     const lg = el("g", { class: "sellab", "pointer-events": "none" }, top);
-    el("rect", { x: tx - w / 2, y: ty - h / 2, width: w, height: h, rx: h / 2, fill: "#4b5244", stroke: "#fff", "stroke-width": 0.06 }, lg);
-    el("text", { x: tx, y: ty + fsz * 0.34, "font-size": fsz, fill: "#fff", "text-anchor": "middle", "font-weight": 700, "font-family": "sans-serif" }, lg, txt);
+    el("rect", { x: tx - w / 2, y: ty - h / 2, width: w, height: h, rx: h / 2, fill: T.ink2, stroke: WHITE, "stroke-width": 0.06 }, lg);
+    el("text", { x: tx, y: ty + fsz * 0.34, "font-size": fsz, fill: WHITE, "text-anchor": "middle", "font-weight": 700, "font-family": SANS }, lg, txt);
   }
   // the path being drawn: clicked points, the curve through them, and a rubber band to the pointer
   function drawPathPreview(root, Y, fs) {
@@ -517,30 +560,30 @@
       const sm = G.pathPts({ pts: P }), dstr = "M" + sm.map(q => `${q[0].toFixed(3)},${Y(q[1]).toFixed(3)}`).join("L");
       el("path", { d: dstr, fill: "none", stroke: "#AFA28A", "stroke-opacity": 0.75, "stroke-width": w, "stroke-linecap": "round", "stroke-linejoin": "round" }, pv);
     }
-    P.forEach((q, k) => el("circle", { cx: q[0], cy: Y(q[1]), r: Math.max(0.14, fs * 0.34), fill: k === P.length - 1 ? "#E58A00" : "#fff", stroke: "#2E3A2C", "stroke-width": 0.05 }, pv));
-    rubberEl = el("line", { x1: 0, y1: 0, x2: 0, y2: 0, stroke: "#2E3A2C", "stroke-width": 0.06, "stroke-dasharray": "0.2 0.12", visibility: "hidden" }, pv);
+    P.forEach((q, k) => el("circle", { cx: q[0], cy: Y(q[1]), r: Math.max(0.14, fs * 0.34), fill: k === P.length - 1 ? T.marigold : WHITE, stroke: INK, "stroke-width": 0.05 }, pv));
+    rubberEl = el("line", { x1: 0, y1: 0, x2: 0, y2: 0, stroke: INK, "stroke-width": 0.06, "stroke-dasharray": "0.2 0.12", visibility: "hidden" }, pv);
   }
 
   // --------------- main render ---------------
   function render(c) {
-    ctx = c;
+    ctx = c; syncScroll();
     if (draw) return renderDraw();
     const { bed, placements, byId, view, selIdx, hoverId } = c, selAll = c.selAll || (selIdx >= 0 ? [selIdx] : []);
     const objects = c.objects || [], sun = c.sun, lightBad = new Set(c.lightBad || []);
-    const bb = bed.bb, fs = Math.max(0.26, Math.max(bb.w, bb.h) / 46);
+    const bb = bed.bb, bedH = c.bedH || null, FW = bedH ? Math.max(bedH.frame.w, bb.w) : bb.w, FH = bedH ? Math.max(bedH.frame.h, bb.h) : bb.h;   // (while the bed is being sized, the picture is bigger than the bed: room to grow)
+    const fs = Math.max(0.26, Math.max(FW, FH) / 46);
     // legend items (badges in use, then sun zones) wrap onto extra rows when the bed is narrow
-    const used = new Set(); placements.forEach(p => badgeKinds(byId[p.id]).forEach(k => used.add(k)));
-    const lgItems = [["nat", "Michigan native"], ["gar", "Garden favorite"], ["daisy", "Daisy family"], ["deer", "Deer eat it"], ["cold", "Needs winter care"], ["tox", "Toxic plant"], ["inv", "Can escape the garden"]].filter(x => used.has(x[0])).map(x => ({ k: x[0], t: x[1] }));
+    const lgItems = [];   // (the plant badges left the circles: native, deer, toxic and the rest are on the plant's card and in the Plants list)
     if (sun && sun.show) ["full", "part", "shade"].forEach((z, i) => lgItems.push({ z, t: ZONE_LAB[z] + " (" + ZONE_HRS[z] + ")", br: i === 0 && lgItems.length > 0 }));
     if ((bed.views || []).some(v => v !== "c") || objects.some(o => o.t === "path" && o.view !== false)) lgItems.push({ v: true, t: "Seen from" });
     const lbr = fs * 0.4, itemW = it => lbr * 1.5 + it.t.length * fs * 0.5 + fs * 0.9;
     let rows = 0; { let lx = lbr; if (lgItems.length) rows = 1; lgItems.forEach(it => { if (lx > lbr && (it.br || lx + itemW(it) > bb.w + fs * 2)) { rows++; lx = lbr; } lx += itemW(it); }); }
     const mL = fs * 4.2, mR = fs * 1.6, mT = fs * 1.4, mB = fs * 2.4;   // the legend sits under the plan, outside the picture
-    c.H = bb.h; c.ox = mL; c.oy = mT; c.fs = fs;
-    base = { w: bb.w + mL + mR, h: bb.h + mT + mB }; applyView(); if (zbar) zbar.hidden = false;
+    c.H = bb.h; c.ox = mL; c.oy = mT + (FH - bb.h); c.fs = fs;
+    base = { w: FW + mL + mR, h: FH + mT + mB }; applyView(); if (zbar) zbar.hidden = false;
     svg.style.maxHeight = "640px";
     svg.innerHTML = ""; brushEl = null;
-    const root = el("g", { transform: `translate(${mL.toFixed(2)} ${mT.toFixed(2)})` }, svg);
+    const root = el("g", { transform: `translate(${mL.toFixed(2)} ${(mT + FH - bb.h).toFixed(2)})` }, svg); curRoot = root;
     const Y = y => bb.h - y;
     const defs = el("defs", {}, svg); curDefs = defs;
     { const pat = el("pattern", { id: "gravel", patternUnits: "userSpaceOnUse", width: 0.6, height: 0.6 }, defs);
@@ -561,10 +604,10 @@
     if (c.showGrid !== false) {
       const og = el("g", { class: "glayer-out", stroke: "rgba(120,100,70,.16)", "stroke-width": 0.03, "pointer-events": "none" }, root);
       const oh = el("g", { stroke: "rgba(120,100,70,.08)", "stroke-width": 0.02 }, og);   // half-foot lines, fainter
-      for (let x = 0.5; x < bb.w; x++) el("line", { x1: x, y1: 0, x2: x, y2: bb.h }, oh);
-      for (let y = 0.5; y < bb.h; y++) el("line", { x1: 0, y1: Y(y), x2: bb.w, y2: Y(y) }, oh);
-      for (let x = 0; x <= bb.w + 0.001; x++) el("line", { x1: x, y1: 0, x2: x, y2: bb.h }, og);
-      for (let y = 0; y <= bb.h + 0.001; y++) el("line", { x1: 0, y1: Y(y), x2: bb.w, y2: Y(y) }, og);
+      for (let x = 0.5; x < FW; x++) el("line", { x1: x, y1: Y(FH), x2: x, y2: bb.h }, oh);
+      for (let y = 0.5; y < FH; y++) el("line", { x1: 0, y1: Y(y), x2: FW, y2: Y(y) }, oh);
+      for (let x = 0; x <= FW + 0.001; x++) el("line", { x1: x, y1: Y(FH), x2: x, y2: bb.h }, og);
+      for (let y = 0; y <= FH + 0.001; y++) el("line", { x1: 0, y1: Y(y), x2: FW, y2: Y(y) }, og);
     }
     el("polygon", { class: "bedrim", points: poly, fill: "#8E7660", stroke: "#8E7660", "stroke-width": fs * 0.9, "stroke-linejoin": "round" }, root);
     // the sides people see the bed from: that part of the rim turns green (point at it for what it means)
@@ -598,9 +641,9 @@
     }
     // axis labels
     const step = bb.w > 30 ? 5 : bb.w > 16 ? 2 : 1;
-    for (let x = 0; x <= bb.w + 0.01; x += step) el("text", { x, y: bb.h + fs * 1.5, "font-size": fs * 0.85, fill: "#7A7F70", "text-anchor": "middle", "font-family": "sans-serif" }, root, x + " ft");
+    if (!bedH) for (let x = 0; x <= bb.w + 0.01; x += step) el("text", { x, y: bb.h + fs * 1.5, "font-size": fs * 0.85, fill: AXIS, "text-anchor": "middle", "font-family": SANS }, root, x + " ft");
     const ystep = bb.h > 24 ? 5 : bb.h > 12 ? 2 : 1;
-    for (let y = 0; y <= bb.h + 0.01; y += ystep) el("text", { x: -fs * 0.6, y: Y(y) + fs * 0.3, "font-size": fs * 0.85, fill: "#7A7F70", "text-anchor": "end", "font-family": "sans-serif" }, root, y + "");
+    if (!bedH) for (let y = 0; y <= bb.h + 0.01; y += ystep) el("text", { x: -fs * 0.6, y: Y(y) + fs * 0.3, "font-size": fs * 0.85, fill: AXIS, "text-anchor": "end", "font-family": SANS }, root, y + "");
 
     // objects sit under the plants (plants may lean over a path or rock), and are only drawn inside the bed;
     // plants can spill over the edge, objects can't
@@ -608,8 +651,9 @@
     objects.forEach((o, i) => drawObject(o, i, olayer, Y));
 
     // overlaps: plants too close together, or sitting on an object
-    const bad = new Set();
-    for (let i = 0; i < placements.length; i++) {
+    const bad = new Set(), warn = c.warn || null;
+    if (warn) warn.forEach((k, i) => { if (k === "bad") bad.add(i); });
+    else for (let i = 0; i < placements.length; i++) {
       for (let j = i + 1; j < placements.length; j++) {
         const a = placements[i], b = placements[j];
         const mix2 = !!byId[a.id].dormant !== !!byId[b.id].dormant;   // an early-dormant plant tucked among later ones is fine
@@ -622,32 +666,52 @@
     const order = placements.map((p, i) => i).sort((a, b) => sp(byId[placements[b].id]) - sp(byId[placements[a].id]));
     selAll.forEach(si => { const k = order.indexOf(si); if (k >= 0) { order.splice(k, 1); order.push(si); } });
     const layer = el("g", { class: "player" }, root);
+    // which plants are new since the last drawing (only when the page says plants were just added)
+    const now = performance.now();
+    if (c.grow && !calm()) {
+      const fresh = placements.filter(p => !prevKeys.has(keyOf(p)));
+      if (fresh.length > GROW_MAX) growAll = now;
+      else if (fresh.length) {
+        const span = Math.min(600, fresh.length * 28);      // a sweep from left to right, never longer than 0.6 s in all
+        fresh.slice().sort((a, b) => a.x - b.x).forEach((p, k) => growAt.set(keyOf(p), now + (fresh.length > 1 ? k / (fresh.length - 1) * span : 0)));
+      }
+    }
+    c.grow = false;
+    growAt.forEach((t, k) => { if (now > t + GROW_MS) growAt.delete(k); });
+    prevKeys = new Set(placements.map(keyOf));
+    if (growAll && now < growAll + GROW_MS) { layer.setAttribute("class", "player growall"); layer.setAttribute("style", "animation-delay:" + Math.round(growAll - now) + "ms"); } else growAll = 0;
     order.forEach(i => {
       const p = placements[i], pl = byId[p.id], r = sp(pl) / 2 * 0.96;
-      const cls = ["pl"]; if (bad.has(i)) cls.push("bad"); else if (lightBad.has(i)) cls.push("wl"); if (selAll.includes(i)) cls.push("sel");
+      const cls = ["pl"], warned = bad.has(i) || (warn ? warn.get(i) === "wl" : lightBad.has(i)); if (bad.has(i)) cls.push("bad"); else if (warned) cls.push("wl"); if (selAll.includes(i)) cls.push("sel");
       if (hoverId && !selAll.includes(i)) cls.push(hoverId === p.id ? "hl" : "dim");
-      const g = el("g", { class: cls.join(" "), "data-idx": i, "data-id": p.id }, layer);
-      const fill = view === "photos" && window.PHOTOS[p.id] ? `url(#ph-${p.id})` : pl.hex;
+      const look = seasonLook(pl, c.season); if (look) cls.push("sz-" + look.k);
+      const gAttrs = { class: cls.join(" "), "data-idx": i, "data-id": p.id };
+      if (!TOUCH && c.tipOf) gAttrs["data-tip"] = c.tipOf(pl);
+      if (growAt.size) { const t0 = growAt.get(keyOf(p)); if (t0 !== undefined) { gAttrs.class += " grow"; gAttrs.style = `animation-delay:${Math.round(t0 - now)}ms;transform-origin:${p.x.toFixed(3)}px ${Y(p.y).toFixed(3)}px`; } }
+      const g = el("g", gAttrs, layer);
+      const fill = look ? look.fill : view === "photos" && window.PHOTOS[p.id] ? `url(#ph-${p.id})` : pl.hex;
       const pcEl = el("circle", { class: "pc", cx: p.x, cy: Y(p.y), r, fill }, g);
       if (selAll.includes(i)) { pcEl.setAttribute("style", `stroke:${HLC[hlKind(pl)]};stroke-width:.12`); }
-      if (view !== "photos") el("text", { x: p.x, y: Y(p.y) + fs * 0.35, "font-size": Math.min(fs * 1.05, r * 0.95, r * 1.7 / codeEm(pl.code)), fill: pl.txt }, g, pl.code);
-      const kinds = badgeKinds(pl), br = Math.min(fs * 0.46, Math.max(r * 0.3, fs * 0.24)), step2 = br * 1.85;
-      // sun needs alone above the circle; the other badges (native/favorite/daisy/deer/toxic) below it, same offset
-      drawSunBadge(pl, g, br, "tx", 0, -r * 0.86, p.x, Y(p.y) - r * 0.86);
-      kinds.forEach((k, bi) => { const ox = (bi - (kinds.length - 1) / 2) * step2, oy = r * 0.86; drawBadge(k, g, br, "tx", ox, oy, p.x + ox, Y(p.y) + oy); });
+      if (view !== "photos" || look) el("text", { x: p.x, y: Y(p.y) + fs * 0.35, "font-size": Math.min(fs * 1.05, r * 0.95, r * 1.7 / codeEm(pl.code)), fill: look ? look.txt : pl.txt }, g, pl.code);
+      const br = Math.min(fs * 0.46, Math.max(r * 0.3, fs * 0.24));
+      // one small mark only: a gold "!" on a plant that has something to check (its card and the list carry the rest)
+      if (warned) { const ox = r * 0.68, oy = -r * 0.68, wg = el("g", { class: "tx bdg warnb", "data-ox": ox, "data-oy": oy, transform: `translate(${p.x + ox} ${Y(p.y) + oy})` }, g);
+        el("circle", { cx: 0, cy: 0, r: br, fill: T.marigold, stroke: WHITE, "stroke-width": br * 0.18 }, wg);
+        el("text", { x: 0, y: br * 0.44, "font-size": br * 1.35, fill: INK, "text-anchor": "middle", "font-weight": 800, "font-family": SANS }, wg, "!"); }
       if (p.lock) {
         // to the right at mid-height (same distance from center as before) so it clears the sun badge above and the badge row below
         const lr = Math.min(fs * 0.4, Math.max(r * 0.26, fs * 0.2)), ox = r * 1.02, oy = 0;
         const lg = el("g", { class: "tx", "data-ox": ox, "data-oy": oy, transform: `translate(${p.x + ox} ${Y(p.y) + oy})` }, g);
-        el("circle", { cx: 0, cy: 0, r: lr, fill: "#5A5240", stroke: "#fff", "stroke-width": lr * 0.16 }, lg);
+        el("circle", { cx: 0, cy: 0, r: lr, fill: T.ink2, stroke: WHITE, "stroke-width": lr * 0.16 }, lg);
         const s = lr * 0.85 / 12;
-        el("path", { d: "M3 6V4a3 3 0 1 1 6 0v2M2 6h8v5H2z", fill: "none", stroke: "#fff", "stroke-width": 1.4, "stroke-linejoin": "round", transform: `translate(${-lr * 0.5} ${-lr * 0.5}) scale(${s})` }, lg);
+        el("path", { d: "M3 6V4a3 3 0 1 1 6 0v2M2 6h8v5H2z", fill: "none", stroke: WHITE, "stroke-width": 1.4, "stroke-linejoin": "round", transform: `translate(${-lr * 0.5} ${-lr * 0.5}) scale(${s})` }, lg);
       }
     });
     // tree canopies float over the plants (see-through, not clickable)
     const canopy = el("g", { class: "clayer", "pointer-events": "none", "clip-path": "url(#bedclip)" }, root);
     objects.forEach(o => { if (o.t === "tree") el("circle", { cx: o.x, cy: Y(o.y), r: o.w / 2, fill: "#2F5A2A", "fill-opacity": 0.1, stroke: "#2F5A2A", "stroke-width": 0.06, "stroke-dasharray": "0.35 0.2" }, canopy); });
     // spotlight: the selected plant gets a name tag above it while the others fade back
+    svg.classList.toggle("many", placements.length > 500);   // very big beds: season colours switch at once (styles.css)
     svg.classList.toggle("hasSel", selAll.length > 0);
     svg.classList.toggle("hasHover", !!(c.hoverId && !c.paint));
     if (selAll.length === 1 && placements[selAll[0]]) {
@@ -656,22 +720,59 @@
       let cx = Math.max(w / 2, Math.min(bb.w - w / 2, p.x)), cy = Y(p.y) - r - h * 0.5 - fsz * 0.45;
       if (cy - h / 2 < -mT * 0.9) cy = Y(p.y) + r + h * 0.5 + fsz * 0.45;
       const lg = el("g", { class: "sellab", "pointer-events": "none" }, root);
-      el("rect", { x: cx - w / 2, y: cy - h / 2, width: w, height: h, rx: h / 2, fill: HLT[hlKind(pl)], stroke: "#fff", "stroke-width": 0.06 }, lg);
-      el("text", { x: cx, y: cy + fsz * 0.34, "font-size": fsz, fill: "#fff", "text-anchor": "middle", "font-weight": 700, "font-family": "sans-serif" }, lg, txt);
+      el("rect", { x: cx - w / 2, y: cy - h / 2, width: w, height: h, rx: h / 2, fill: HLT[hlKind(pl)], stroke: WHITE, "stroke-width": 0.06 }, lg);
+      el("text", { x: cx, y: cy + fsz * 0.34, "font-size": fsz, fill: WHITE, "text-anchor": "middle", "font-weight": 700, "font-family": SANS }, lg, txt);
     }
     rubberEl = null;
+    drawRings();
     if (c.pathDraw) drawPathPreview(root, Y, fs);
     if (c.objSel >= 0 && objects[c.objSel]) objSelection(objects[c.objSel], c.objSel, root, Y, fs);
+    if (bedH) drawBedHandles(bedH, root, Y, fs, bb);
     // legend: a row of HTML under the plan (so the plan window holds just the bed), same badges and colors
     renderLegend(lgItems);
     // paint brush outline
-    if (c.paint) { brushEl = el("circle", { class: "brushc", cx: brushAt ? brushAt.x : -99, cy: brushAt ? c.H - brushAt.y : -99, r: Math.max(0.25, c.paint.size / 2), fill: "none", stroke: "#2E3A2C", "stroke-width": 0.06, "stroke-dasharray": "0.15 0.1", "pointer-events": "none", visibility: brushAt ? "visible" : "hidden" }, root); }
+    if (c.paint) { brushEl = el("circle", { class: "brushc", cx: brushAt ? brushAt.x : -99, cy: brushAt ? c.H - brushAt.y : -99, r: Math.max(0.25, c.paint.size / 2), fill: "none", stroke: INK, "stroke-width": 0.06, "stroke-dasharray": "0.15 0.1", "pointer-events": "none", visibility: brushAt ? "visible" : "hidden" }, root); }
     svg.classList.toggle("placing", !!(c.armed || c.objArmed || c.pathDraw));
     svg.classList.toggle("painting", !!c.paint);
     svg.classList.remove("drawing");
     removeDrawUI();
   }
 
+  // Sizing the bed by hand: a dashed box round it, a round dot to drag on each side that can move, and the feet written
+  // along the top and the left. Each dot has a wide unseen circle around it, so a finger finds it.
+  function drawBedHandles(bh, root, Y, fs, bb) {
+    const g = el("g", { class: "bedhs" }, root), ppf = pxPerFt() || 30, hit = Math.max(fs * 0.9, 22 / ppf), r = Math.max(fs * 0.5, 9 / ppf);
+    el("rect", { x: 0, y: Y(bb.h), width: bb.w, height: bb.h, fill: "none", stroke: GREEN, "stroke-width": Math.max(0.04, 1.5 / ppf), "stroke-dasharray": (6 / ppf) + " " + (5 / ppf), "pointer-events": "none" }, g);
+    const fsz = Math.max(fs * 1.05, 13 / ppf), lh = fsz * 1.9, tick = fsz * 0.5, off = Math.max(fs * 1.6, 26 / ppf);
+    const tag = (x, y, text) => { const w = text.length * fsz * 0.58 + fsz * 1.3; el("rect", { x: x - w / 2, y: y - lh / 2, width: w, height: lh, rx: fsz * 0.18, fill: T.evergreen || INK, "pointer-events": "none" }, g); el("text", { x, y: y + fsz * 0.35, "font-size": fsz, fill: WHITE, "text-anchor": "middle", "font-weight": 700, "font-family": SANS, "pointer-events": "none" }, g, text); };
+    (bh.labels || []).forEach(l => {
+      const a = { stroke: T.ink2 || INK, "stroke-width": Math.max(0.03, 1.2 / ppf), "pointer-events": "none" };
+      if (l.side === "top") { const y = Y(bb.h) - off; el("path", Object.assign({ d: `M0 ${y}H${bb.w}M0 ${y - tick}v${tick * 2}M${bb.w} ${y - tick}v${tick * 2}`, fill: "none" }, a), g); tag(bb.w / 2, y, l.text); }
+      else { const x = -off; el("path", Object.assign({ d: `M${x} ${Y(bb.h)}V${Y(0)}M${x - tick} ${Y(bb.h)}h${tick * 2}M${x - tick} ${Y(0)}h${tick * 2}`, fill: "none" }, a), g); const tw = l.text.length * fsz * 0.58 + fsz * 1.3; tag(Math.max(x, -fs * 4.1 + tw / 2), Y(bb.h / 2), l.text); }
+    });
+    (bh.dots || []).forEach(d => {
+      const dg = el("g", { class: "bedh" + (bh.active === d.h ? " on" : ""), "data-h": d.h, transform: `translate(${d.x} ${Y(d.y)})` }, g);
+      el("circle", { r: hit, fill: "transparent" }, dg);
+      if (bh.active === d.h) el("circle", { r: r * 1.9, fill: T.coneflower || GREEN, "fill-opacity": 0.18, "pointer-events": "none" }, dg);
+      el("circle", { r, fill: WHITE, stroke: bh.active === d.h ? (T.coneflower || GREEN) : GREEN, "stroke-width": r * 0.34 }, dg);
+      el("circle", { r: r * 0.36, fill: bh.active === d.h ? (T.coneflower || GREEN) : GREEN, "pointer-events": "none" }, dg);
+    });
+  }
+  // the gold ring: { pl: [plant indexes], ob: [object indexes] }. Drawn on top of everything, never clickable.
+  function drawRings() {
+    if (!svg) return;
+    svg.querySelectorAll(".ringlayer").forEach(n => n.remove());
+    const r = ringSpec; if (!r || draw || !ctx || !ctx.bed || !curRoot || !curRoot.isConnected) return;
+    const fs = ctx.fs || 0.3, H = ctx.H, lay = el("g", { class: "ringlayer", "pointer-events": "none" }, curRoot);
+    const one = (x, y, rad) => {
+      el("circle", { class: "ring-halo", cx: x, cy: H - y, r: rad + fs * 0.5, fill: "none", stroke: T.marigold, "stroke-opacity": 0.3, "stroke-width": fs * 0.9 }, lay);
+      el("circle", { class: "ring-w", cx: x, cy: H - y, r: rad, fill: "none", stroke: WHITE, "stroke-width": fs * 0.62 }, lay);
+      el("circle", { class: "ring-g", cx: x, cy: H - y, r: rad, fill: "none", stroke: T.marigold, "stroke-width": fs * 0.4 }, lay);
+    };
+    (r.pl || []).forEach(i => { const p = ctx.placements[i], pl = p && ctx.byId[p.id]; if (pl) one(p.x, p.y, sp(pl) / 2 * 0.96 + fs * 0.3); });
+    (r.ob || []).forEach(i => { const o = (ctx.objects || [])[i], d = o && window.Geo.OBJ[o.t]; if (d) one(o.x, o.y, (d.shape === "circ" ? (o.t === "tree" ? window.Geo.trunkR(o) : o.w / 2) : Math.hypot(o.w, o.h) / 2) + fs * 0.3); });
+  }
+  function setRing(spec) { ringSpec = spec && ((spec.pl && spec.pl.length) || (spec.ob && spec.ob.length)) ? spec : null; drawRings(); }
   // where the front and back are, in words, for the captions above and below the plan (and the PDF)
   const SIDE = { s: "bottom edge", n: "top edge", w: "left side", e: "right side", sw: "bottom left corner", se: "bottom right corner", nw: "top left corner", ne: "top right corner" };
   const OPP = { s: "n", n: "s", w: "e", e: "w", sw: "ne", ne: "sw", se: "nw", nw: "se" };
@@ -812,35 +913,35 @@
     svg.innerHTML = "";
     const root = el("g", { transform: `translate(${2 * k} ${1.2 * k})` }, svg);
     const ruleStep = W > 60 ? 10 : 5;
-    el("rect", { x: 0, y: 0, width: W, height: H, fill: "#FBFAF4", stroke: "#DDD7C4", "stroke-width": 0.08 * k }, root);
-    for (let x = 0; x <= W; x++) el("line", { x1: x, y1: 0, x2: x, y2: H, stroke: x % 5 === 0 ? "#D9D2BA" : "#EEE9D8", "stroke-width": (x % 5 === 0 ? 0.06 : 0.035) * k }, root);
-    for (let y = 0; y <= H; y++) el("line", { x1: 0, y1: y, x2: W, y2: y, stroke: y % 5 === 0 ? "#D9D2BA" : "#EEE9D8", "stroke-width": (y % 5 === 0 ? 0.06 : 0.035) * k }, root);
-    for (let x = 0; x <= W; x += ruleStep) el("text", { x, y: H + 1.1 * k, "font-size": 0.7 * k, fill: "#7A7F70", "text-anchor": "middle", "font-family": "sans-serif" }, root, x + " ft");
-    for (let y = 0; y <= H; y += ruleStep) el("text", { x: -0.3 * k, y: H - y + 0.25 * k, "font-size": 0.7 * k, fill: "#7A7F70", "text-anchor": "end", "font-family": "sans-serif" }, root, y + "");
+    el("rect", { x: 0, y: 0, width: W, height: H, fill: T.paper2, stroke: T.rule, "stroke-width": 0.08 * k }, root);
+    for (let x = 0; x <= W; x++) el("line", { x1: x, y1: 0, x2: x, y2: H, stroke: x % 5 === 0 ? T.ruleD : T.hair, "stroke-width": (x % 5 === 0 ? 0.06 : 0.035) * k }, root);
+    for (let y = 0; y <= H; y++) el("line", { x1: 0, y1: y, x2: W, y2: y, stroke: y % 5 === 0 ? T.ruleD : T.hair, "stroke-width": (y % 5 === 0 ? 0.06 : 0.035) * k }, root);
+    for (let x = 0; x <= W; x += ruleStep) el("text", { x, y: H + 1.1 * k, "font-size": 0.7 * k, fill: AXIS, "text-anchor": "middle", "font-family": SANS }, root, x + " ft");
+    for (let y = 0; y <= H; y += ruleStep) el("text", { x: -0.3 * k, y: H - y + 0.25 * k, "font-size": 0.7 * k, fill: AXIS, "text-anchor": "end", "font-family": SANS }, root, y + "");
     const kd = k / view.z;
     const Yd = q => [q[0], H - q[1]];
     const pts = draw.pts.map(Yd);
     if (draw.closed) {
       const shape = finalPoly().map(Yd);
-      el("polygon", { class: "dshape dtip", "data-k": "draw", "data-tip": "Drag to move the whole shape", cursor: "move", points: shape.map(q => q.join(",")).join(" "), fill: "rgba(166,140,114,.45)", stroke: "#3F6B3A", "stroke-width": 0.14 * kd, "stroke-linejoin": "round" }, root);
-      if (anyCurve()) el("polygon", { points: pts.map(q => q.join(",")).join(" "), fill: "none", stroke: "#3F6B3A", "stroke-width": 0.05 * kd, "stroke-dasharray": `${0.25 * kd} ${0.18 * kd}` }, root);
+      el("polygon", { class: "dshape dtip", "data-k": "draw", "data-tip": "Drag to move the whole shape", cursor: "move", points: shape.map(q => q.join(",")).join(" "), fill: "rgba(166,140,114,.45)", stroke: GREEN, "stroke-width": 0.14 * kd, "stroke-linejoin": "round" }, root);
+      if (anyCurve()) el("polygon", { points: pts.map(q => q.join(",")).join(" "), fill: "none", stroke: GREEN, "stroke-width": 0.05 * kd, "stroke-dasharray": `${0.25 * kd} ${0.18 * kd}` }, root);
     } else {
       const all = draw.cur ? pts.concat([Yd([draw.cur.x, draw.cur.y])]) : pts;
       if (pts.length >= 3) el("polygon", { points: pts.map(q => q.join(",")).join(" "), fill: "rgba(166,140,114,.3)", stroke: "none" }, root);
-      if (all.length > 1) el("polyline", { points: all.map(q => q.join(",")).join(" "), fill: "none", stroke: "#3F6B3A", "stroke-width": 0.14 * kd, "stroke-linejoin": "round" }, root);
+      if (all.length > 1) el("polyline", { points: all.map(q => q.join(",")).join(" "), fill: "none", stroke: GREEN, "stroke-width": 0.14 * kd, "stroke-linejoin": "round" }, root);
     }
     // side lengths
     const ring = draw.closed ? pts.concat([pts[0]]) : (draw.cur ? pts.concat([Yd([draw.cur.x, draw.cur.y])]) : pts);
     for (let i = 1; i < ring.length; i++) {
       const a = ring[i - 1], b = ring[i], len = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (len > 0.9 * kd) el("text", { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 - 0.3 * kd, "font-size": 0.62 * kd, fill: "#3F6B3A", "text-anchor": "middle", "font-family": "sans-serif", "font-weight": 700, "pointer-events": "none" }, root, len.toFixed(1) + " ft");
+      if (len > 0.9 * kd) el("text", { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 - 0.3 * kd, "font-size": 0.62 * kd, fill: GREEN, "text-anchor": "middle", "font-family": SANS, "font-weight": 700, "pointer-events": "none" }, root, len.toFixed(1) + " ft");
     }
     // midpoint + handles (closed shape only): click one to add a corner there
     if (draw.closed) pts.forEach((a, i) => {
       const b = pts[(i + 1) % pts.length]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1.2 * kd) return;
       const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, r = 0.26 * kd;
-      el("circle", { class: "dm dtip", "data-i": i, "data-k": "draw", "data-tip": "Click to add a corner here, or drag to pull one out", cx: mx, cy: my, r, fill: "#fff", stroke: "#3F6B3A", "stroke-width": 0.05 * kd, cursor: "copy" }, root);
-      el("path", { d: `M${mx - r * 0.55} ${my}H${mx + r * 0.55}M${mx} ${my - r * 0.55}V${my + r * 0.55}`, stroke: "#3F6B3A", "stroke-width": 0.06 * kd, "pointer-events": "none" }, root);
+      el("circle", { class: "dm dtip", "data-i": i, "data-k": "draw", "data-tip": "Click to add a corner here, or drag to pull one out", cx: mx, cy: my, r, fill: WHITE, stroke: GREEN, "stroke-width": 0.05 * kd, cursor: "copy" }, root);
+      el("path", { d: `M${mx - r * 0.55} ${my}H${mx + r * 0.55}M${mx} ${my - r * 0.55}V${my + r * 0.55}`, stroke: GREEN, "stroke-width": 0.06 * kd, "pointer-events": "none" }, root);
     });
     pts.forEach((q, i) => {
       const first = i === 0 && !draw.closed;
@@ -849,10 +950,10 @@
         : first && pts.length >= 3 ? "Click to close the shape" : "Corner · Drag to move · Click the orange dot to close the shape";
       if (draw.closed && draw.sharp[i]) {   // a sharp corner: a square dot (curves are round dots)
         const r = 0.28 * kd;
-        el("rect", { class: "dv dtip", "data-i": i, "data-k": "draw", "data-tip": tip, x: q[0] - r, y: q[1] - r, width: 2 * r, height: 2 * r, fill: "#3F6B3A", stroke: "#fff", "stroke-width": 0.06 * kd, cursor: "move" }, root);
+        el("rect", { class: "dv dtip", "data-i": i, "data-k": "draw", "data-tip": tip, x: q[0] - r, y: q[1] - r, width: 2 * r, height: 2 * r, fill: GREEN, stroke: WHITE, "stroke-width": 0.06 * kd, cursor: "move" }, root);
         return;
       }
-      el("circle", { class: "dv dtip", "data-i": i, "data-k": "draw", "data-tip": tip, cx: q[0], cy: q[1], r: (first ? 0.36 : draw.closed ? 0.3 : 0.22) * kd, fill: first ? "#E58A00" : "#3F6B3A", stroke: "#fff", "stroke-width": 0.06 * kd, cursor: draw.closed ? "move" : first && pts.length >= 3 ? "pointer" : "move" }, root);
+      el("circle", { class: "dv dtip", "data-i": i, "data-k": "draw", "data-tip": tip, cx: q[0], cy: q[1], r: (first ? 0.36 : draw.closed ? 0.3 : 0.22) * kd, fill: first ? T.marigold : GREEN, stroke: WHITE, "stroke-width": 0.06 * kd, cursor: draw.closed ? "move" : first && pts.length >= 3 ? "pointer" : "move" }, root);
     });
     if (ui) {
       let m;
@@ -860,7 +961,8 @@
         const fp = finalPoly(), bb = window.Geo.bbox(fp), A = window.Geo.area(fp);
         m = TOUCH ? `About ${bb.w.toFixed(1)} × ${bb.h.toFixed(1)} ft, ${Math.round(A)} sq ft. Drag a dot to move it, tap it to switch between a curve (round dot) and a sharp corner (square dot), press and hold it to remove it. Tap a + to add a corner. Drag inside the shape to move all of it. Pinch to zoom. Then Save shape.`
           : `About ${bb.w.toFixed(1)} × ${bb.h.toFixed(1)} ft, ${Math.round(A)} sq ft. Point at any dot for what it does: drag to move, click to switch between a curve (round dot) and a sharp corner (square dot), right-click to remove. Click a + to add a corner. Drag inside the shape to move all of it. Ctrl + scroll zooms. Then Save shape.`;
-      } else m = pts.length < 3 ? "Click to place corners (they snap to the half foot). Hold Shift for straight lines." : "Keep clicking corners, then click the orange start point (or double-click) to close the shape.";
+      } else m = TOUCH ? (pts.length < 3 ? "Tap to place corners (they snap to the half foot)." : "Keep tapping corners, then tap the orange start point to close the shape.")
+        : pts.length < 3 ? "Click to place corners (they snap to the half foot). Hold Shift for straight lines." : "Keep clicking corners, then click the orange start point (or double-click) to close the shape.";
       ui.msg.textContent = m;
       ui.save.disabled = draw.pts.length < 3;
       ui.curves.disabled = ui.corners.disabled = !draw.closed;
@@ -985,5 +1087,5 @@
     svg.classList.toggle("hasHover", !!id);   // the bed and objects fade back while a plant is pointed at
     svg.querySelectorAll(".pl").forEach(g => { g.classList.toggle("hl", !!id && g.dataset.id === id); g.classList.toggle("dim", !!id && g.dataset.id !== id && !g.classList.contains("sel")); });
   }
-  window.Plan = { init, render, clientToBed, pxPerFt, zonesForSun, zonesOff, movePl, startDraw, drawLesson, setHover, isDrawing: () => !!draw, touch: TOUCH, sidesList, resetView, zoomBy, cancelDraw, finishDraw, chaikin, frontLabels, ZONE, ZONE_LAB, ZONE_HRS, ZONE_TIP, sunNeed, sunTip };
+  window.Plan = { init, render, setRing, setSeason, bloomsIn, clientToBed, pxPerFt, zonesForSun, zonesOff, movePl, startDraw, drawLesson, setHover, isDrawing: () => !!draw, touch: TOUCH, sidesList, resetView, zoomBy, cancelDraw, finishDraw, chaikin, frontLabels, ZONE, ZONE_LAB, ZONE_HRS, ZONE_TIP, sunNeed, sunTip };
 })();

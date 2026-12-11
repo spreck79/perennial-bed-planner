@@ -34,10 +34,10 @@ Change its plant.json to change what the site says; delete the folder to take th
 On your computer, open the site at **http://localhost:8321** (a page opened straight from the disk isn't allowed to
 look inside folders). On the live site the folders are the ones in the GitHub project the site is published from.
 
-Deleting a plant's folder takes it off the planner, its page, the credits page, the example garden, the PDF and every
+Deleting a plant's folder takes it off the planner, its page, the credits page, the PDF and every
 other plant's good-neighbor list. Pairings that other plants list with it stay in their files (the build skips them and
 says so), so adding the folder back brings them back. Saved garden plans store plants by id: a plan that used a deleted plant loses it
-when opened. So don't rename an id; to rename a plant, change its `name`.
+when opened, and the example garden (`site/example-garden.js`) skips a plant whose folder is gone. So don't rename an id; to rename a plant, change its `name`.
 
 ## Units
 
@@ -59,7 +59,7 @@ Top level (all required except `example` and `sources`, nothing else allowed):
 | `photo` | object | Its photo and credit. |
 | `status` | object | Michigan native or garden favorite, and the sources that show it. |
 | `care` | object | How it's cut back and trimmed through the year. |
-| `example` | integer 1 to 10 | Optional. How many of it go in the example garden ("Load an example garden"). Leave out to keep it out of the example. The example garden is laid out sunny plants first, then part shade, then shade. |
+| `example` | integer 1 to 10 | Optional and no longer used. The example garden is now one border designed by hand in `site/example-garden.js`, which lists its plants by id and position. Older plant files may still carry this number; it does nothing. |
 | `sources` | array | Optional. Research about this plant shown on the credits page, each `{ "title", "url", "topic", "note" }` (all required). A source used by several plants is shown once (write it the same way in each, matched by `url`) and stays on the site while any of them is there. |
 | `companions` | array | Its good neighbors, each from a source. |
 

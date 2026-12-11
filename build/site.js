@@ -10,7 +10,8 @@
 // Nothing in the site's own folder is changed.
 "use strict";
 const fs = require("fs"), path = require("path");
-const SITE = path.join(__dirname, "..", "site"), out = path.resolve(process.argv[2] || "");
+// PBP_SITE=<folder> points at a different copy of the site (for testing a copy); without it, the site folder as always.
+const SITE = process.env.PBP_SITE ? path.resolve(process.env.PBP_SITE) : path.join(__dirname, "..", "site"), out = path.resolve(process.argv[2] || "");
 if (!process.argv[2]) { console.error("Say where to put it: node build/site.js <folder>"); process.exit(1); }
 if (out === SITE || SITE.startsWith(out + path.sep)) { console.error("That would overwrite the site itself. Pick another folder."); process.exit(1); }
 

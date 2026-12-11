@@ -3,6 +3,7 @@
 (function () {
   const { PLANTS, Care, Charts, CREDITS, STATUS_SOURCES, COMPANIONS, COMPANION_SOURCES } = window;
   const byId = Object.fromEntries(PLANTS.map(p => [p.id, p]));
+  const CARE = window.Theme.care;   // the care bars' colours (theme.js)
   const esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const MO = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const zoneName = z => Math.floor(z) + (z % 1 ? "b" : "a");
@@ -21,12 +22,12 @@
     const bar = (lab, a, b, color, txt) => rows.push(`<div class="yr-row"><span class="yr-lab">${esc(lab)}</span><span class="yr-track">` +
       `<span class="yr-bar" style="left:${pct(a)}%;width:${Math.max(2.5, pct(b) - pct(a))}%;background:${color}" title="${esc(txt)}"></span></span></div>`);
     if (p.bloom) bar("Bloom", p.bloom[0], p.bloom[1], p.hex, Charts.bloomText(p));
-    if (care.prep) bar("Spring prep", care.prep.a, care.prep.b, "#7FA66A", care.prep.sum);
-    if (care.cut) bar(p.annual ? "Pull out" : p.shrub ? "Prune" : "Cut back", care.cut.a, care.cut.b, "#A68C72", care.cut.sum);
-    if (care.trim) bar("Trim", care.trim.a, care.trim.b, "#C4A884", care.trim.sum);
-    if (care.lift) bar("Dig up", care.lift.a, care.lift.b, "#4F7FB4", "Dig up");
-    if (care.replant) bar(p.annual ? "Plant" : "Replant", care.replant.a, care.replant.b, "#6F9AC9", p.annual ? "Plant" : "Replant");
-    if (care.mulch) bar("Winter mulch", care.mulch.a, care.mulch.b, "#A68C72", "Winter mulch");
+    if (care.prep) bar("Spring prep", care.prep.a, care.prep.b, CARE.prep, care.prep.sum);
+    if (care.cut) bar(p.annual ? "Pull out" : p.shrub ? "Prune" : "Cut back", care.cut.a, care.cut.b, CARE.cut, care.cut.sum);
+    if (care.trim) bar("Trim", care.trim.a, care.trim.b, CARE.trim, care.trim.sum);
+    if (care.lift) bar("Dig up", care.lift.a, care.lift.b, CARE.lift, "Dig up");
+    if (care.replant) bar(p.annual ? "Plant" : "Replant", care.replant.a, care.replant.b, CARE.replant, p.annual ? "Plant" : "Replant");
+    if (care.mulch) bar("Winter mulch", care.mulch.a, care.mulch.b, CARE.mulch, "Winter mulch");
     const months = MO.slice(T0 - 1, T1 - 1).map(m => `<span>${m}</span>`).join("");
     return `<div class="yr"><div class="yr-row yr-head"><span class="yr-lab"></span><span class="yr-months">${months}</span></div>${rows.join("")}</div>`;
   }
@@ -57,7 +58,7 @@
 
     const inv = p.invasive, noInv = p.native ? "No: it's a Michigan native" : "Not on Michigan's invasive plant lists";
     // every color it shows at bloom time, as dots (the same colors as the plant list's color filter)
-    const DOT = { white: "#F6F3EA", yellow: "#F2C94C", orange: "#E8833A", red: "#C8343A", pink: "#E58BB5", purple: "#8E5BB5", blue: "#5B7FD1", green: "#6E9B5A" };
+    const DOT = window.Theme.flower;
     const cols = (p.colors || []).filter(c => DOT[c]), dotHex = p.bloom && cols.length ? cols.map(c => DOT[c]) : [p.hex];
     const colsHtml = dotHex.map(h => `<span class="cdot" style="background:${esc(h)}"></span>`).join("") + " ";
     const facts = [
@@ -93,6 +94,12 @@
       if (!g) groups.push(g = { key, why: c.why, src: c.src, ids: [] });
       g.ids.push(c.id);
     });
+    // "Goes well with" as photo cards: each good neighbor once, with its small photo, name and one line, linking
+    // to its own page; the source sentence(s) and their links sit behind "Why they go together"
+    const nbCards = []; comps.forEach(c => { let k = nbCards.find(x => x.id === c.id); if (!k) nbCards.push(k = { id: c.id, why: [] }); if (!k.why.some(w => w.why === c.why)) k.why.push(c); });
+    const nbLine = q => (q.bloom ? "Blooms " + Charts.bloomText(q).replace(" – ", " to ") : "Grown for its leaves") + " · " + Charts.heightText(q) + " tall";
+    const neighborCards = nbCards.map(k => { const q = byId[k.id]; return `<li class="nbc"><a class="nbc-a" href="plant.html?id=${encodeURIComponent(q.id)}"><img src="${esc(window.PHOTOS[q.id] || "")}" alt="" width="240" height="180" loading="lazy" decoding="async"><b>${esc(q.name)}</b><span class="nbc-line">${esc(nbLine(q))}</span></a>` +
+      `<details><summary>Why they go together</summary>${k.why.map(w => `<p><q>${esc(w.why)}</q> ${w.src.map(i => COMPANION_SOURCES[i]).filter(Boolean).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(", ")}</p>`).join("")}</details></li>`; }).join("");
     const neighbors = groups.map(g => `<li><div class="nb">${g.ids.map(id => `<span class="nbp"><span class="dot" style="background:${esc(byId[id].hex)}"></span>${esc(byId[id].name)}</span>`).join("")}</div>` +
       `<q>${esc(g.why)}</q> ${g.src.map(i => COMPANION_SOURCES[i]).filter(Boolean).map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(", ")}</li>`).join("");
 
@@ -118,10 +125,10 @@
         ["Deer", p.deer ? `${DEER[p.deer]} (Rutgers rating ${p.deer})` : "Not rated by Rutgers"],
         ["Toxic", tox || "Believed non-toxic to people, dogs and cats", tox ? p.toxSrc || "" : ""],
         ["Can escape the garden", inv ? inv.note : noInv, inv ? "Listed in: " + inv.list : ""]],
-      year: [p.bloom && ["Bloom", p.bloom[0], p.bloom[1], p.hex], care.prep && ["Spring prep", care.prep.a, care.prep.b, "#7FA66A"],
-        care.cut && [p.annual ? "Pull out" : p.shrub ? "Prune" : "Cut back", care.cut.a, care.cut.b, "#A68C72"], care.trim && ["Trim", care.trim.a, care.trim.b, "#C4A884"],
-        care.lift && ["Dig up", care.lift.a, care.lift.b, "#4F7FB4"], care.replant && [p.annual ? "Plant" : "Replant", care.replant.a, care.replant.b, "#6F9AC9"],
-        care.mulch && ["Winter mulch", care.mulch.a, care.mulch.b, "#A68C72"]].filter(Boolean),
+      year: [p.bloom && ["Bloom", p.bloom[0], p.bloom[1], p.hex], care.prep && ["Spring prep", care.prep.a, care.prep.b, CARE.prep],
+        care.cut && [p.annual ? "Pull out" : p.shrub ? "Prune" : "Cut back", care.cut.a, care.cut.b, CARE.cut], care.trim && ["Trim", care.trim.a, care.trim.b, CARE.trim],
+        care.lift && ["Dig up", care.lift.a, care.lift.b, CARE.lift], care.replant && [p.annual ? "Plant" : "Replant", care.replant.a, care.replant.b, CARE.replant],
+        care.mulch && ["Winter mulch", care.mulch.a, care.mulch.b, CARE.mulch]].filter(Boolean),
       care: [care.prep && ["Spring prep", care.prep.text], care.cut && [p.annual ? "Pull out" : p.shrub ? "Prune" : "Cut back", care.cut.text], care.trim && ["Optional trim", care.trim.text],
         care.divide && ["Divide", care.divide], wc && ["Winter", wc.text]].filter(Boolean),
       neighbors: groups.map(g => ({ plants: g.ids.map(id => [byId[id].name, byId[id].hex]), why: g.why, src: g.src.map(i => COMPANION_SOURCES[i]).filter(Boolean).map(s => s.title) })),
@@ -134,32 +141,33 @@
       neighbors: comps.map(c => ({ id: c.id, why: c.why, sources: c.src.map(i => COMPANION_SOURCES[i]).filter(Boolean) })),
       status, credit: cr };
     return { data, html: `<section class="card pp-hero">
+    <div class="pp-hero-bg" id="heroBg" aria-hidden="true"></div>
     <figure class="pp-photo">
-      <img id="photo" alt="${esc(p.name)} (${esc(p.latin)})">
+      <img id="photo" width="640" height="480" alt="${esc(p.name)} (${esc(p.latin)})">
       <figcaption>${cr.file ? `Photo: <a href="${esc(commons(cr.file))}" target="_blank" rel="noopener">${esc(cr.by)}</a>, <a href="${esc(cr.licUrl)}" target="_blank" rel="noopener">${esc(cr.lic)}</a>, Wikimedia Commons` : ""}</figcaption>
     </figure>
-    <div>
+    <div class="pp-head">
       <h1>${esc(p.name)}</h1>
       <div class="latin">${esc(p.latin)}</div>
       <div class="chips">${chips}</div>
       <p class="notes">${esc(p.notes)}${p.fam === "daisy" ? " Daisy family, like ragweed." : ""}</p>
     </div>
   </section>
-  <section class="card">
-    <h2>At a glance</h2>
-    <table class="facts">${facts}</table>
-  </section>
   <div class="pp-two">
+    <section class="card">
+      <h2>At a glance</h2>
+      <table class="facts">${facts}</table>
+    </section>
     <section class="card">
       <h2>Through the year</h2>
       ${yearStrip(p, care)}
       <ul>${careItems || "<li>Standard spring cleanup.</li>"}</ul>
     </section>
-    <section class="card">
-      <h2>Goes well with</h2>
-      <ul>${neighbors || "<li>No researched pairings yet.</li>"}</ul>
-    </section>
   </div>
+  <section class="card pp-nb">
+    <h2>Goes well with</h2>
+    ${neighborCards ? `<p class="pp-nb-lede">Good neighbors for ${esc(p.name)}, each named by a garden source. Click one to see its page.</p><ul class="nbgrid">${neighborCards}</ul>` : "<p>No researched pairings yet.</p>"}
+  </section>
   <section class="card">
     <h2>Sources</h2>
     <ul>${sources}</ul>
@@ -182,5 +190,7 @@
   window.PLANT_VIEW = v.data;
   const img = document.getElementById("photo");
   img.src = window.PHOTOS[p.id];
+  // the soft, blurred backdrop behind the photo is the plant's own small photo (never a stretched sharp one)
+  const hb = document.getElementById("heroBg"); if (hb && window.PHOTOS[p.id]) hb.style.backgroundImage = 'url("' + String(window.PHOTOS[p.id]).replace(/"/g, "%22") + '")';
   window.loadFullPhoto(p.id).then(u => { if (u) img.src = u; });    // sharpen to the full-size photo
 })();

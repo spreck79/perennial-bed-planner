@@ -8,7 +8,8 @@
 // copied, and nothing is sent anywhere; only this computer can open it.
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path"), crypto = require("crypto"), { spawn } = require("child_process");
-const SITE = path.join(__dirname, "..", "site"), PLANTS = path.join(SITE, "data", "plants");
+// PBP_SITE=<folder> points at a different copy of the site (for testing a copy); without it, the site folder as always.
+const SITE = process.env.PBP_SITE ? path.resolve(process.env.PBP_SITE) : path.join(__dirname, "..", "site"), PLANTS = path.join(SITE, "data", "plants");
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".svg": "image/svg+xml",

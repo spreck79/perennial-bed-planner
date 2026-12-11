@@ -37,3 +37,6 @@ Not covered by the MIT License:
   (c) Mozilla and contributors. See site/lib/pdfjs-LICENSE.txt.
 - DejaVu fonts (embedded in site/fonts.js): DejaVu Fonts License (free,
   Bitstream Vera based).
+- Fraunces font (site/fonts/fraunces-latin.woff2 and -italic.woff2): SIL Open
+  Font License 1.1, (c) The Fraunces Project Authors. See
+  site/fonts/fraunces-ofl.txt.
