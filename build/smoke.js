@@ -6,7 +6,8 @@
 // Needs Playwright (npm install playwright). It only reads; nothing in the site is changed.
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), { spawn, execFileSync } = require("child_process");
-let chromium; try { ({ chromium } = require("playwright")); } catch (e) { console.error("Playwright isn't installed here (npm install playwright)."); process.exit(2); }
+// PBP_BROWSER=firefox or webkit runs the same test in that browser (npx playwright install firefox webkit); Chrome without it.
+let chromium; try { chromium = require("playwright")[process.env.PBP_BROWSER || "chromium"]; if (!chromium) throw 0; } catch (e) { console.error("Playwright isn't installed here (npm install playwright)."); process.exit(2); }
 // PBP_SITE=<folder> points at a different copy of the site (for testing a copy); without it, the site folder as always.
 const SITE = process.env.PBP_SITE ? path.resolve(process.env.PBP_SITE) : path.join(__dirname, "..", "site"), BUILD = __dirname, PORT_A = 8611, PORT_B = 8612;
 const LOCAL = u => !new RegExp("^http://(localhost|127[.]0[.]0[.]1)[:/]").test(u.toString());

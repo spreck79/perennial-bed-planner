@@ -2014,7 +2014,7 @@
   window.addEventListener("resize", () => { clearTimeout(orderResizeT); orderResizeT = setTimeout(() => { if (typeof renderOrder === "function" && $("#ochart")) renderOrder(); }, 200); });
   // The chart fits as many plants in a row as its width allows. Drawn while its stage is hidden it has no width,
   // so it is drawn again whenever its width really changes (for example on coming back to Arrange).
-  if (window.ResizeObserver) { let ow = -1; new ResizeObserver(es => { const w = Math.round(es[0].contentRect.width); if (w === ow) return; ow = w; if (w > 0 && typeof renderOrder === "function") renderOrder(); }).observe($("#ochart")); }
+  if (window.ResizeObserver) { let ow = -1; new ResizeObserver(es => { const w = Math.round(es[0].contentRect.width); if (w === ow) return; ow = w; if (w > 0 && typeof renderOrder === "function") requestAnimationFrame(() => renderOrder()); }).observe($("#ochart")); }
 
   // ---------- shopping list ----------
   function renderShop() {
